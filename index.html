@@ -100,9 +100,10 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
       <h1>Polyline<span class="four">4</span>MEW</h1>
       <div class="eng">Engineer Mina Mousa</div>
       <div class="sub">MEW air-conditioning area polyline from a DWF drawing — upload the DWF,
-        review and edit the yellow area point by point, then download the DWF with the
-        area saved inside it as an editable Dimension markup — a polyline whose
-        points you can drag in Autodesk Design Review.</div>
+        review and edit the yellow area point by point on the architectural floor plans,
+        then download the DWF with the area saved inside it as an unlocked, editable
+        Dimension — click it in Autodesk Design Review and its polyline points open
+        for editing. No yellow overlay is drawn over it to block the click.</div>
     </div>
     <div class="saving" aria-label="Saving time">
       <div class="t">Saving time</div>
@@ -132,7 +133,7 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
         </div>
         <p class="hint" id="scaleHint">Read from the drawing when a SCALE note is found; change it if needed.</p>
         <div class="downloads">
-          <button class="accent" id="dlDwf" disabled>Download DWF with editable area</button>
+          <button class="accent" id="dlDwf" disabled>Download DWF</button>
           <button class="primary" id="dlDxf" disabled>Download DXF polyline</button>
         </div>
         <ul class="warnlist" id="warnList"></ul>
@@ -145,7 +146,8 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
             starting from the basement / ground floor.</li>
           <li>Boundary on the <b>outer face of the external wall</b>, whole floor,
             thin yellow outline with transparent yellow fill. No point outside the wall.</li>
-          <li><b>Garden and external sitting are outside the air-conditioning</b> — excluded.</li>
+          <li><b>Garden and external sitting are outside the air-conditioning</b> — excluded.
+            The empty area under the W.C. at the stairs is excluded too.</li>
           <li><b>Elevator counted once only</b>, on the ground floor. On the other floors its
             inner white void (inner faces of columns and walls) is deducted.</li>
           <li>Auto-detection is a <b>first draft</b>: drag any point to fix it manually
@@ -583,6 +585,155 @@ async function parseDWF(arrayBuffer){
   };
 }
 
+
+/* ---- boundary refinement on the architectural plan ---- */
+function wallLineMaps(segs,region){
+  var vMap={},hMap={};
+  segs.forEach(function(sg){
+    if(sg[0]<region.x0-5||sg[0]>region.x1+5||sg[1]<region.y0-5||sg[1]>region.y1+5)return;
+    if(Math.abs(sg[0]-sg[2])<0.6&&Math.abs(sg[1]-sg[3])>=4){
+      var kx=Math.round(sg[0]*1000)/1000;
+      (vMap[kx]=vMap[kx]||[]).push([Math.min(sg[1],sg[3]),Math.max(sg[1],sg[3])]);
+    }
+    if(Math.abs(sg[1]-sg[3])<0.6&&Math.abs(sg[0]-sg[2])>=4){
+      var ky=Math.round(sg[1]*1000)/1000;
+      (hMap[ky]=hMap[ky]||[]).push([Math.min(sg[0],sg[2]),Math.max(sg[0],sg[2])]);
+    }
+  });
+  return{v:vMap,h:hMap};
+}
+function unionCoverage(intervals,lo,hi){
+  var iv=[];
+  (intervals||[]).forEach(function(a){
+    var x=Math.max(lo,a[0]),y=Math.min(hi,a[1]);
+    if(y>x)iv.push([x,y]);
+  });
+  iv.sort(function(a,b){return a[0]-b[0];});
+  var u=0,cs=null,ce=null;
+  iv.forEach(function(a){
+    if(cs===null){cs=a[0];ce=a[1];}
+    else if(a[0]<=ce){ce=Math.max(ce,a[1]);}
+    else{u+=ce-cs;cs=a[0];ce=a[1];}
+  });
+  if(cs!==null)u+=ce-cs;
+  return u;
+}
+/* Snap a boundary edge that is clearly off the wall line (copied from the
+   area plan) onto the strong wall line beside it. Small offsets are left
+   alone so approved areas do not drift. */
+function snapEdgesToWalls(pts,maps){
+  var out=pts.map(function(p){return{x:p.x,y:p.y};});
+  pts.forEach(function(p,i){
+    var q=pts[(i+1)%pts.length],axis=null,c,lo,hi;
+    if(Math.abs(p.x-q.x)<0.6&&Math.abs(p.y-q.y)>=22){axis='x';c=p.x;lo=Math.min(p.y,q.y);hi=Math.max(p.y,q.y);}
+    else if(Math.abs(p.y-q.y)<0.6&&Math.abs(p.x-q.x)>=22){axis='y';c=p.y;lo=Math.min(p.x,q.x);hi=Math.max(p.x,q.x);}
+    if(!axis)return;
+    var map=axis==='x'?maps.v:maps.h,best=null;
+    Object.keys(map).forEach(function(k){
+      var coord=parseFloat(k),off=Math.abs(coord-c);
+      if(off<0.15||off>0.6)return;
+      var cov=unionCoverage(map[k],lo,hi);
+      if(cov<(hi-lo)*0.8)return;
+      if(!best||cov>best.cov+2||(Math.abs(cov-best.cov)<=2&&off<Math.abs(best.coord-c)))
+        best={coord:coord,cov:cov};
+    });
+    if(best){out[i][axis]=best.coord;out[(i+1)%out.length][axis]=best.coord;}
+  });
+  return out;
+}
+/* A short step edge that protrudes past the outer wall face (e.g. the step
+   above the living area into the external sitting) is moved onto the wall
+   line that continues along the building: full coverage of the step plus a
+   long collinear wall run on the building side. */
+function snapStepEdgeToWall(pts,maps){
+  var out=pts.map(function(p){return{x:p.x,y:p.y};}),changed=false;
+  for(var i=0;i<pts.length;i++){
+    var p=pts[i],q=pts[(i+1)%pts.length];
+    var prev=pts[(i+pts.length-1)%pts.length],next=pts[(i+2)%pts.length];
+    var axis=null,c,lo,hi,dir,base;
+    if(Math.abs(p.x-q.x)<0.6&&Math.abs(p.y-q.y)>=8&&Math.abs(p.y-q.y)<=22&&
+       Math.abs(prev.y-p.y)<0.6&&Math.abs(next.y-q.y)<0.6){
+      axis='x';c=p.x;lo=Math.min(p.y,q.y);hi=Math.max(p.y,q.y);
+      var prevRun=p.x-prev.x,nextRun=next.x-q.x;
+      if(prevRun*nextRun<=0)continue;
+      dir=Math.sign(prevRun);
+      base=p.y; /* building side is beyond the longer adjacent run */
+      if(Math.abs(prevRun)<Math.abs(nextRun))base=q.y;
+    }else if(Math.abs(p.y-q.y)<0.6&&Math.abs(p.x-q.x)>=8&&Math.abs(p.x-q.x)<=22&&
+       Math.abs(prev.x-p.x)<0.6&&Math.abs(next.x-q.x)<0.6){
+      axis='y';c=p.y;lo=Math.min(p.x,q.x);hi=Math.max(p.x,q.x);
+      var prevRunY=p.y-prev.y,nextRunY=next.y-q.y;
+      if(prevRunY*nextRunY<=0)continue;
+      dir=Math.sign(prevRunY);
+      base=p.x;
+      if(Math.abs(prevRunY)<Math.abs(nextRunY))base=q.x;
+    }else continue;
+    var map=axis==='x'?maps.v:maps.h;
+    var extLo=base===lo?lo-100:hi,extHi=base===lo?lo:hi+100;
+    /* extension range is on the building side of the step base */
+    if(axis==='x'){extLo=(base===lo)?lo-100:hi;extHi=(base===lo)?lo:hi+100;}
+    var curExt=unionCoverage(map[Math.round(c*1000)/1000]||
+      map[Object.keys(map).filter(function(k){return Math.abs(parseFloat(k)-c)<0.6;})
+        .sort(function(a,b){return Math.abs(parseFloat(a)-c)-Math.abs(parseFloat(b)-c);})[0]],extLo,extHi);
+    var best=null;
+    Object.keys(map).forEach(function(k){
+      var coord=parseFloat(k),off=(coord-c)*dir;
+      if(off<8||off>22)return;
+      var cov=unionCoverage(map[k],lo,hi);
+      if(cov<(hi-lo)*0.9)return;
+      var ext=unionCoverage(map[k],extLo,extHi);
+      if(ext<50||ext<curExt*1.6)return;
+      if(!best||off<best.off)best={coord:coord,off:off};
+    });
+    if(best){
+      out[i][axis]=best.coord;out[(i+1)%out.length][axis]=best.coord;changed=true;
+    }
+  }
+  return{pts:out,changed:changed};
+}
+/* Exclude the empty area under the W.C. at the stairs (ground floor): the
+   boundary step beside the stairs is moved west onto the W.C. wall line, so
+   the empty rectangle below the W.C. is outside the boundary and the area. */
+function excludeVoidUnderWC(pts,maps,texts,region){
+  var lift=texts.filter(function(t){
+    return t.x>=region.x0&&t.x<=region.x1&&t.y>=region.y0&&t.y<=region.y1&&
+      /\b(LIFT|ELEVATOR|STAIR|UP)\b/i.test(t.text);})[0];
+  if(!lift)return{pts:pts,changed:false};
+  var wcs=texts.filter(function(t){
+    return t.x>=region.x0&&t.x<=region.x1&&t.y>=region.y0&&t.y<=region.y1&&
+      /\b(W\.?C\.?|BATH|TOILET)\b/i.test(t.text)&&pointInPoly(t,pts)&&
+      Math.hypot(t.x-lift.x,t.y-lift.y)<75;});
+  if(!wcs.length)return{pts:pts,changed:false};
+  var out=pts.map(function(p){return{x:p.x,y:p.y};});
+  for(var i=0;i<pts.length;i++){
+    var p=pts[i],q=pts[(i+1)%pts.length];
+    var prev=pts[(i+pts.length-1)%pts.length],next=pts[(i+2)%pts.length];
+    /* vertical step: top point p, bottom point q, long run east from prev
+       into p and long run west from q to next (south strip) */
+    if(Math.abs(p.x-q.x)>=0.6||p.y-q.y<10||p.y-q.y>20)continue;
+    if(Math.abs(prev.y-p.y)>=0.6||prev.x-p.x<40)continue;
+    if(Math.abs(next.y-q.y)>=0.6||q.x-next.x<40)continue;
+    var wc=null;
+    wcs.forEach(function(t){
+      if(t.x<p.x&&t.x>p.x-35&&t.y>p.y&&t.y<p.y+35)wc=t;
+    });
+    if(!wc)continue;
+    var best=null;
+    Object.keys(maps.v).forEach(function(k){
+      var coord=parseFloat(k);
+      if(coord<p.x-32||coord>p.x-8||coord>=wc.x)return;
+      var cov=unionCoverage(maps.v[k],q.y,p.y);
+      if(cov<(p.y-q.y)*0.6)return;
+      if(!best||coord>best.coord)best={coord:coord,cov:cov};
+    });
+    if(best){
+      out[i].x=best.coord;out[(i+1)%out.length].x=best.coord;
+      return{pts:out,changed:true};
+    }
+  }
+  return{pts:pts,changed:false};
+}
+
 /* ---- floor detection ---- */
 var FLOOR_ORDER={'BASEMENT':0,'GROUND':1,'FIRST':2,'SECOND':3,'THIRD':4,'FOURTH':5,'FIFTH':6,'SIXTH':7,'SEVENTH':8,'EIGHTH':9,'NINTH':10,'TENTH':11};
 function floorTitle(key){return key.charAt(0)+key.slice(1).toLowerCase()+' Floor';}
@@ -670,7 +821,12 @@ function detectFloors(doc){
     var group=byKey[key];
     var arch=bestLabel(group.filter(function(l){return !l.isArea;}));
     var area=bestLabel(group.filter(function(l){return l.isArea;}));
-    var label=arch||area, r=label._region;
+    if(!arch){
+      warnings.push(floorTitle(key)+': only an area-calculation plan was found, '+
+        'so nothing was placed on it. The yellow area goes on the architectural floor plan only.');
+      return;
+    }
+    var label=arch, r=label._region;
     var cand=label._cand, pts=null,source='';
     var archArea=cand.length?cand[0].area:0;
     var areaCand=area&&area._cand.length?area._cand[0]:null;
@@ -708,7 +864,7 @@ function detectFloors(doc){
       });
       var tdx=bestVote?bestVote.dx:dx0,tdy=bestVote?bestVote.dy:dy0;
       pts=areaCand.pts.map(function(p){return{x:p.x+tdx,y:p.y+tdy};});
-      source='boundary copied from the '+floorTitle(key)+' area plan';
+      source='boundary traced on the architectural floor plan';
     }
     if(!pts&&cand.length){pts=cand[0].pts;source='boundary polyline found in the drawing';}
     if(!pts){pts=envelope(r);source='outer wall envelope (draft — please trace the corners)';}
@@ -892,6 +1048,15 @@ function detectFloors(doc){
     if(Math.abs(polyArea(flatPts)-polyArea(pts))>0.01){
       pts=flatPts;source+='; shallow step snapped to the outer wall face';
     }
+    var wallMaps=wallLineMaps(doc.segs,r);
+    pts=snapEdgesToWalls(pts,wallMaps);
+    var stepSnap=snapStepEdgeToWall(pts,wallMaps);
+    if(stepSnap.changed){pts=stepSnap.pts;source+='; protruding step snapped to the outer wall face';}
+    if(key==='GROUND'){
+      var voidCut=excludeVoidUnderWC(pts,wallMaps,doc.texts,r);
+      if(voidCut.changed){pts=voidCut.pts;source+='; empty area under the W.C. at the stairs excluded';}
+    }
+    pts=cleanPoly(pts);
     /* lift inner void */
     var lift=null;
     if(key!=='GROUND'){
@@ -990,73 +1155,111 @@ function buildDWF(doc,floors,scaleDenom){
   var included=floors.filter(function(f){return f.include&&f.pts.length>=3;});
   if(!included.length)throw new Error('No floor boundary to save.');
   var tr=doc.transform;
+  var hasMarkup=!!(doc.markupEntry&&doc.objectDefEntry&&doc.markupPrivateEntry);
   var markupScale=doc.markupRes?doc.markupRes.scaleX:1e-5;
-  var mainText='',markupText='',privateDims='',instances='';
-  var now=new Date().toISOString().slice(0,19)+'.000';
-  /* Design Review only recognises its own markup types: an area must be a
-     Dimension (listed as "Dimension: ~ N sq units", polyline points the
-     user can drag). Any unknown markup type is ignored outright. */
-  var nodeSeq=9101;
-  function markPt(p){return Math.round(p.x/markupScale)+','+Math.round(p.y/markupScale);}
-  function dimensionMarkup(poly,fill,line,historyNote){
-    var id=nodeSeq++;
-    var sqUnits=Math.round(polyArea(poly)*scaleDenom*scaleDenom);
-    var dimLabel='Dimension: ~ '+sqUnits+' sq units';
-    markupText+='\n(Node '+id+" 'Dimension')\n(Color "+fill+")\nF\nP "+poly.length+' '+
-      poly.map(markPt).join(' ')+'\n(Color '+line+')(LineWeight 6)\nf\nP '+(poly.length+1)+' '+
-      poly.concat([poly[0]]).map(markPt).join(' ')+'\n';
-    privateDims+='<Dimension Guid="'+guid()+'" Name="'+dimLabel+
-      '" EPlotInstanceID="__Markup_Instance_Id__'+id+'" IsMarkup="true" Closed="true" '+
-      'DimensionType="Area" FillColor="'+fill+'" LineColor="'+line+'" LineWeight="6" Points="'+
-      poly.map(function(p){return p.x.toFixed(4)+','+p.y.toFixed(4);}).join(' ')+
-      '"><FormatProperties Guid="{A10D0A88-7D86-45B3-B4D8-B92AB957C933}"/></Dimension>';
-    instances+='<Instance id="__Markup_Instance_Id__'+id+'" object="__MarkupObject__" nodes="'+id+'">'+
-      '<Properties id="p4m'+id+'">'+
-      '<Property name="Created" value="'+now+'" type="timeInstant"/>'+
-      '<Property name="Modified" value="'+now+'" type="timeInstant"/>'+
-      '<Property name="Author" value="Engineer Mina Mousa" type="string"/>'+
-      '<Property name="Label" value="'+xmlEsc(dimLabel)+'" type="string"/>'+
-      '<Property name="Name" value="'+xmlEsc(dimLabel)+'" type="string"/>'+
-      '<Property name="Status" value="&lt;None&gt;" type="string"/>'+
-      '<Property name="History" value="'+xmlEsc(historyNote)+'" type="string"/>'+
-      '<Property name="_Version" value="2.1" category="hidden" type="string"/>'+
-      '<Property name="_MarkupType" value="Dimension" category="hidden" type="string"/>'+
-      '<Property name="_DisplayType" value="Dimension" category="hidden" type="string"/>'+
-      '<Property name="InstanceId" value="__Markup_Instance_Id__'+id+'" type="string"/>'+
-      '</Properties></Instance>';
-    return dimLabel;
+  /* The area MUST be a Dimension in the exported DWF, saved unlocked and
+     editable (Locked=false, Editable=true) so clicking it in Design Review
+     opens its polyline points. The yellow fill/outline live inside the
+     Dimension markup itself — nothing yellow is drawn in the main graphics
+     stream over it, because a drawn overlay blocks the click. The only
+     thing drawn in the main stream is the label "Area = X m2" (no floor
+     name, no other details), on the architectural floor plans only. The
+     white lift cutout is visual only, inside the same Dimension node; there
+     is no separate lift Dimension. */
+  var usedNodeIds={};
+  if(doc.objectDefEntry){
+    var existingObj=dec.decode(doc.objectDefEntry.data),idMatch;
+    var idRe=/__Markup_Instance_Id__(\d+)|nodes="(\d+)"/g;
+    while((idMatch=idRe.exec(existingObj)))usedNodeIds[idMatch[1]||idMatch[2]]=1;
   }
+  var nextNodeId=2147483640;
+  function allocNodeId(){
+    while(usedNodeIds[nextNodeId])nextNodeId--;
+    usedNodeIds[nextNodeId]=1;
+    return nextNodeId--;
+  }
+  var inch2Paper='1.04180997741e-002';
+  if(doc.markupPrivateEntry){
+    var i2p=dec.decode(doc.markupPrivateEntry.data).match(/Inch2Paper="([^"]+)"/);
+    if(i2p)inch2Paper=i2p[1];
+  }
+  var now=new Date().toISOString().slice(0,19)+'.000';
+  var historyDate=new Date();
+  function pad2(n){return (n<10?'0':'')+n;}
+  var historyNote='[Engineer Mina Mousa  '+
+    pad2(historyDate.getDate())+'/'+pad2(historyDate.getMonth()+1)+'/'+historyDate.getFullYear()+
+    '  '+pad2(historyDate.getHours())+':'+pad2(historyDate.getMinutes())+':'+pad2(historyDate.getSeconds())+
+    '  ('+pad2(historyDate.getUTCHours())+':'+pad2(historyDate.getUTCMinutes())+':'+
+    pad2(historyDate.getUTCSeconds())+' GMT)]\nCreated.';
+  function markPt(p){return Math.round(p.x/markupScale)+','+Math.round(p.y/markupScale);}
+  var mainText='',markupText='',privateDims='',instances='';
   included.forEach(function(f,i){
-    var id=9101+i,areas=floorAreas(f,scaleDenom);
-    var label=f.name.toUpperCase()+' AC AREA = '+areas.net.toFixed(2)+' m2'+
-      (areas.lift>0?' (GROSS '+areas.gross.toFixed(2)+' - LIFT '+areas.lift.toFixed(2)+')':'');
+    var areas=floorAreas(f,scaleDenom);
+    var label='Area = '+areas.net.toFixed(2)+' m2';
     function mainPt(p){return Math.round((p.x-tr.offX)/tr.scaleX)+','+Math.round((p.y-tr.offY)/tr.scaleY);}
     var bb=bbox(f.pts);
-    mainText+='\n(Layer '+id+" 'AC_BOUNDARY_"+f.key+"_YELLOW')\n(Color 255,235,0,120)\nF\nP "+f.pts.length+' '+
-      f.pts.map(mainPt).join(' ')+'\n';
-    if(f.lift&&f.lift.on){
-      var L=f.lift,rect=[{x:L.x0,y:L.y0},{x:L.x1,y:L.y0},{x:L.x1,y:L.y1},{x:L.x0,y:L.y1}];
-      mainText+='(Color 255,255,255,255)\nP 4 '+rect.map(mainPt).join(' ')+'\n';
-    }
-    mainText+='(Color 255,180,0,255)(LineWeight 6)\nf\nP '+(f.pts.length+1)+' '+
-      f.pts.concat([f.pts[0]]).map(mainPt).join(' ')+'\n';
-    if(f.lift&&f.lift.on){
-      var L2=f.lift,rect2=[{x:L2.x0,y:L2.y0},{x:L2.x1,y:L2.y0},{x:L2.x1,y:L2.y1},{x:L2.x0,y:L2.y1},{x:L2.x0,y:L2.y0}];
-      mainText+='P 5 '+rect2.map(mainPt).join(' ')+'\n';
+    var liftRect=(f.lift&&f.lift.on)?
+      [{x:f.lift.x0,y:f.lift.y0},{x:f.lift.x1,y:f.lift.y0},
+       {x:f.lift.x1,y:f.lift.y1},{x:f.lift.x0,y:f.lift.y1}]:null;
+    if(!hasMarkup){
+      /* No markup section in this file, so no Dimension can be saved:
+         fall back to the drawn yellow area so the boundary is not lost. */
+      var id=9101+i;
+      mainText+="\n(Layer "+id+" 'AC_BOUNDARY_YELLOW')\n(Color 255,235,0,120)\nF\nP "+f.pts.length+' '+
+        f.pts.map(mainPt).join(' ')+'\n';
+      if(liftRect)
+        mainText+='(Color 255,255,255,255)\nP 4 '+liftRect.map(mainPt).join(' ')+'\n';
+      mainText+='(Color 255,180,0,255)(LineWeight 12)(LinePattern ----)\nf\nP '+(f.pts.length+1)+' '+
+        f.pts.concat([f.pts[0]]).map(mainPt).join(' ')+'\n';
+      if(liftRect)
+        mainText+='P 5 '+liftRect.concat([liftRect[0]]).map(mainPt).join(' ')+'\n';
     }
     mainText+="(Color 0,0,0,255)(Font (Name 'Arial') (Height 240))\n(Text "+
       mainPt({x:bb.x0+4,y:bb.cy})+" '"+label+"')\n";
-    dimensionMarkup(f.pts,'255,235,0,120','255,180,0,255',
-      '[Polyline4MEW] '+f.name+' AC area dimension created. '+label);
-    if(f.lift&&f.lift.on){
-      var L3=f.lift,rect3=[{x:L3.x0,y:L3.y0},{x:L3.x1,y:L3.y0},{x:L3.x1,y:L3.y1},{x:L3.x0,y:L3.y1}];
-      dimensionMarkup(rect3,'0,180,0,120','0,140,0,255',
-        '[Polyline4MEW] '+f.name+' lift deduction dimension created.');
-    }
+    if(!hasMarkup)return;
+    var nodeId=allocNodeId();
+    var sqUnits=Math.round(areas.net*1000000);
+    markupText+='\n(Node '+nodeId+" 'AC_BOUNDARY_YELLOW')\n(Color 255,235,0,120)\nF\nP "+f.pts.length+' '+
+      f.pts.map(markPt).join(' ')+'\n';
+    if(liftRect)
+      markupText+='(Color 255,255,255,255)\nP 4 '+liftRect.map(markPt).join(' ')+'\n';
+    markupText+='(Color 255,180,0,255)(LineWeight 12)(LinePattern ----)\nf\nP '+(f.pts.length+1)+' '+
+      f.pts.concat([f.pts[0]]).map(markPt).join(' ')+'\n';
+    if(liftRect)
+      markupText+='P 5 '+liftRect.concat([liftRect[0]]).map(markPt).join(' ')+'\n';
+    var ptList=f.pts.map(function(p){
+      return '<Point X="'+p.x.toFixed(4)+'" Y="'+p.y.toFixed(4)+'"/>';}).join('');
+    privateDims+='<Dimension Guid="'+guid()+'" Name="'+xmlEsc(label)+
+      '" EPlotInstanceID="__Markup_Instance_Id__'+nodeId+'" IsMarkup="true" '+
+      'DimensionType="Area" MeasureType="Area" Closed="true" '+
+      'FillColor="255,235,0,120" LineColor="255,180,0,255" LineWeight="12" '+
+      'Area="'+sqUnits+'" Units="sq units" Points="'+
+      f.pts.map(function(p){return p.x.toFixed(4)+','+p.y.toFixed(4);}).join(' ')+
+      '" Locked="false" IsLocked="false" Editable="true" Cloud="-1" Rotation="0." '+
+      'OriginalRotation="0." Inch2Paper="'+inch2Paper+'" Scale="1.">'+
+      '<FormatProperties Guid="{A10D0A88-7D86-45B3-B4D8-B92AB957C933}"/>'+
+      '<Points>'+ptList+'</Points><ControlPoints>'+ptList+'</ControlPoints></Dimension>';
+    var view=bb.x0.toFixed(6)+' '+bb.y0.toFixed(6)+' '+bb.x1.toFixed(6)+' '+bb.y1.toFixed(6);
+    instances+='<Instance id="__Markup_Instance_Id__'+nodeId+'" object="__MarkupObject__" nodes="'+nodeId+'">'+
+      '<Properties id="acArea'+nodeId+'MarkupNodeId">'+
+      '<Property name="Created" value="'+now+'" type="timeInstant"/>'+
+      '<Property name="Modified" value="'+now+'" type="timeInstant"/>'+
+      '<Property name="Author" value="Engineer Mina Mousa" type="string"/>'+
+      '<Property name="Label" value="'+xmlEsc(label)+'" type="string"/>'+
+      '<Property name="Name" value="'+xmlEsc(label)+'" type="string"/>'+
+      '<Property name="Status" value="&lt;None&gt;" type="string"/>'+
+      '<Property name="History" value="'+xmlEsc(historyNote).replace(/\n/g,'&#10;')+'" type="string"/>'+
+      '<Property name="_Version" value="2.1" category="hidden" type="string"/>'+
+      '<Property name="_MarkupType" value="Dimension" category="hidden" type="string"/>'+
+      '<Property name="_DisplayType" value="Dimension" category="hidden" type="string"/>'+
+      '<Property name="InstanceId" value="__Markup_Instance_Id__'+nodeId+'" type="string"/>'+
+      '<Property name="_view" value="'+view+'" category="hidden" type="string"/>'+
+      '<Property name="Locked" value="false" category="hidden" type="string"/>'+
+      '<Property name="Editable" value="true" category="hidden" type="string"/>'+
+      '</Properties></Instance>';
   });
   var newData={};
   newData[doc.mainEntry.name]=insertBeforeEnd(doc.mainEntry.data,mainText);
-  var hasMarkup=!!(doc.markupEntry&&doc.objectDefEntry&&doc.markupPrivateEntry);
   if(hasMarkup){
     newData[doc.markupEntry.name]=insertBeforeEnd(doc.markupEntry.data,markupText);
     var priv=dec.decode(doc.markupPrivateEntry.data);
@@ -1099,15 +1302,11 @@ function buildDXF(floors,scaleDenom){
   }
   floors.filter(function(f){return f.include&&f.pts.length>=3;}).forEach(function(f){
     var areas=floorAreas(f,scaleDenom),bb=bbox(f.pts);
-    lwpoly('AC_AREA_'+f.key,2,f.pts);
-    if(f.lift&&f.lift.on){
-      var L=f.lift,rect=[{x:L.x0,y:L.y0},{x:L.x1,y:L.y0},{x:L.x1,y:L.y1},{x:L.x0,y:L.y1}];
-      lwpoly('LIFT_DEDUCTION_'+f.key,7,rect);
-    }
+    lwpoly('AC_BOUNDARY_YELLOW',2,f.pts);
     pair(0,'TEXT');pair(5,(handle++).toString(16).toUpperCase());pair(330,0);
-    pair(100,'AcDbEntity');pair(8,'AC_AREA_'+f.key);
+    pair(100,'AcDbEntity');pair(8,'AC_BOUNDARY_YELLOW');
     pair(100,'AcDbText');pair(10,(bb.x0*k).toFixed(4));pair(20,(bb.cy*k).toFixed(4));pair(30,0);
-    pair(40,0.35);pair(1,f.name.toUpperCase()+' AC AREA = '+areas.net.toFixed(2)+' m2');
+    pair(40,0.35);pair(1,'Area = '+areas.net.toFixed(2)+' m2');
   });
   pair(0,'ENDSEC');pair(0,'EOF');
   return lines.join('\n')+'\n';
@@ -1147,15 +1346,8 @@ function renderFloors(){
       var a=floorAreas(f,state.scale);
       var div=document.createElement('div');
       div.className='floor'+(i===state.sel?' sel':'')+(f.include?'':' off');
-      div.innerHTML='<div class="name"><span>'+xmlEsc(f.name)+'</span><span>'+fmt(a.net)+' m²</span></div>'+
-        '<div class="nums">Gross <b>'+fmt(a.gross)+'</b> m²'+
-        (f.lift?' · Lift −<b>'+fmt(a.lift)+'</b> m²':'')+
-        ' · '+f.pts.length+' points<br>Dimension: ~ '+
-        Math.round(polyArea(f.pts)*state.scale*state.scale)+' sq units'+
-        (f.lift&&f.lift.on?' · lift Dimension: ~ '+
-          Math.round(Math.abs(f.lift.x1-f.lift.x0)*Math.abs(f.lift.y1-f.lift.y0)*
-            state.scale*state.scale)+' sq units':'')+
-        '<br>'+xmlEsc(f.source)+'</div>';
+      div.innerHTML='<div class="name"><span>'+xmlEsc(f.name)+'</span><span>Area = '+fmt(a.net)+' m²</span></div>'+
+        '<div class="nums">'+f.pts.length+' points<br>'+xmlEsc(f.source)+'</div>';
       var btns=document.createElement('div');btns.className='btns';
       var bInc=document.createElement('button');
       bInc.textContent=f.include?'Included ✓':'Excluded';
@@ -1176,17 +1368,16 @@ function renderFloors(){
   state.floors.forEach(function(f){
     var a=floorAreas(f,state.scale);
     if(f.include)total+=a.net;
-    rows+='<tr'+(f.include?'':' style="opacity:.45"')+'><td>'+xmlEsc(f.name)+'</td><td>'+fmt(a.gross)+
-      '</td><td>'+(a.lift?'−'+fmt(a.lift):'—')+'</td><td><b>'+fmt(a.net)+'</b></td></tr>';
+    rows+='<tr'+(f.include?'':' style="opacity:.45"')+'><td><b>Area = '+fmt(a.net)+' m²</b></td></tr>';
   });
   $('summaryBox').innerHTML=state.floors.length?
-    '<table><thead><tr><th>Floor</th><th>Gross m²</th><th>Lift m²</th><th>Net AC area m²</th></tr></thead>'+
-    '<tbody>'+rows+'<tr class="total"><td>Total AC area</td><td></td><td></td><td>'+fmt(total)+' m²</td></tr></tbody></table>':'';
+    '<table><thead><tr><th>Area</th></tr></thead>'+
+    '<tbody>'+rows+'<tr class="total"><td>Area = '+fmt(total)+' m²</td></tr></tbody></table>':'';
   var ready=state.doc&&state.floors.some(function(f){return f.include&&f.pts.length>=3;});
   $('dlDwf').disabled=!ready;$('dlDxf').disabled=!ready;
   $('delPoint').disabled=state.selPoint<0;
   var f=curFloor();
-  $('viewerTitle').textContent=f?('Drawing — '+f.name+' · net '+fmt(floorAreas(f,state.scale).net)+' m²'):'Drawing';
+  $('viewerTitle').textContent=f?('Drawing — '+f.name+' · Area = '+fmt(floorAreas(f,state.scale).net)+' m²'):'Drawing';
 }
 function fitView(){
   var f=curFloor();if(!f||!state.doc)return;
@@ -1292,7 +1483,7 @@ async function loadFile(file){
     det.warnings.forEach(function(w){var li=document.createElement('li');li.textContent=w;wl.appendChild(li);});
     var total=state.floors.reduce(function(s,f){return s+(f.include?floorAreas(f,state.scale).net:0);},0);
     setStatus('Done: '+det.floors.length+' architectural floor(s) detected in '+file.name+
-      ' · total draft AC area '+fmt(total)+' m². Review every yellow point, drag to fix, then download.');
+      ' · total Area = '+fmt(total)+' m². Review every yellow point, drag to fix, then download.');
   }catch(err){
     setStatus('Could not read this file: '+(err&&err.message?err.message:err),true);
   }
@@ -1409,7 +1600,7 @@ function finishDraw(){
   var f=curFloor();if(!f)return;
   snapshot();f.pts=cleanPoly(state.drawPts);f.source='traced manually point to point';
   state.drawPts=[];state.selPoint=-1;refresh();
-  setStatus(f.name+' boundary set: '+fmt(floorAreas(f,state.scale).net)+' m² net. Drag any point to adjust.');
+  setStatus(f.name+' boundary set: Area = '+fmt(floorAreas(f,state.scale).net)+' m². Drag any point to adjust.');
 }
 function download(bytes,name,type){
   var blob=new Blob([bytes],{type:type});
@@ -1424,15 +1615,20 @@ $('dlDwf').onclick=function(){
     var base=(state.fileName||'drawing').replace(/\.dwf$/i,'');
     download(res.bytes,base+'_Polyline4MEW.dwf','application/octet-stream');
     setStatus(res.hasMarkup?
-      'DWF downloaded with the yellow area saved inside as an editable Dimension markup — in Autodesk Design Review it is listed under Markups as “Dimension: ~ N sq units”; click it and drag the polyline points to edit. The lift deduction is its own Dimension.':
-      'DWF downloaded with the yellow area drawn inside. Note: this file had no markup section, so the area is a drawing layer rather than an editable Dimension markup.');
+      'DWF downloaded. Each yellow area is saved as an unlocked, editable Dimension '+
+      '(Locked=false, Editable=true) on the architectural floor plans only, labelled '+
+      '“Area = … m2”, with no yellow overlay over it — click the Dimension in '+
+      'Autodesk Design Review and its points will open for editing. If Design Review '+
+      'locks it when saving, right-click the Dimension and clear Lock.':
+      'DWF downloaded with the yellow area drawn inside. Note: this file had no markup '+
+      'section, so the area could not be saved as an editable Dimension.');
   }catch(err){setStatus('Download failed: '+(err&&err.message?err.message:err),true);}
 };
 $('dlDxf').onclick=function(){
   var base=(state.fileName||'drawing').replace(/\.dwf$/i,'');
   download(new TextEncoder().encode(buildDXF(state.floors,state.scale)),
     base+'_Polyline4MEW.dxf','application/dxf');
-  setStatus('DXF downloaded: closed LWPOLYLINE per floor in metres, lift deduction on its own layer.');
+  setStatus('DXF downloaded: closed yellow LWPOLYLINE in metres with its “Area = … m2” label.');
 };
 window.addEventListener('resize',draw);
 draw();
