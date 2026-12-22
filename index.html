@@ -101,8 +101,9 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
       <div class="eng">Engineer Mina Mousa</div>
       <div class="sub">MEW air-conditioning area polyline from a DWF drawing — upload the DWF,
         review and edit the yellow area point by point on the architectural floor plans,
-        then download the DWF with each area saved inside it as ONE unlocked, editable
-        Dimension, and nothing else: no fixed yellow fill, no outline and no label are
+        then download the DWF with each area saved inside it as an unlocked, editable
+        Dimension on BOTH the architectural plan and the area-calculation plan
+        (حساب المساحات), and nothing else: no fixed yellow fill, no outline and no label are
         drawn into the original drawing, so moving or deleting the Dimension in
         Autodesk Design Review removes the area completely.</div>
     </div>
@@ -116,7 +117,8 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
   <label class="drop" id="dropZone">
     <input type="file" id="fileInput" accept=".dwf,application/octet-stream">
     <div class="big">Drop the DWF file here, or tap to choose it</div>
-    <div class="small">Architectural floors only (basement / ground / first / second …).
+    <div class="small">Architectural floors and their area-calculation plans
+      (basement / ground / first / second …) — the Dimension goes on both.
       The file is processed in your browser and never leaves your device.</div>
   </label>
   <div class="status" id="status" role="status"></div>
@@ -126,7 +128,8 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
       <section class="card">
         <h2>Floors &amp; areas</h2>
         <div id="floorList"><p class="hint">No file yet. Upload a DWF and the architectural
-          floors will be detected automatically as a first draft for your review.</p></div>
+          floors and area-calculation plans will be detected automatically as a first
+          draft for your review.</p></div>
         <h3>Drawing scale</h3>
         <div class="scaleRow">
           <span>Scale 1 : </span>
@@ -143,16 +146,20 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
       <section class="card" style="margin-top:16px">
         <h2>Area rules applied</h2>
         <ul class="rules">
-          <li><b>Architectural floors only</b> — the floors with halls and rooms detail,
-            starting from the basement / ground floor.</li>
+          <li><b>Both plans, same area</b> — each floor's Dimension is placed on the
+            architectural floor plan (halls and rooms detail) <b>and</b> on its
+            area-calculation plan (حساب المساحات, the plain plans in the first pages).
+            It is one boundary: edit the points on the architectural plan and the
+            area-calculation copy follows it on download. The area is counted
+            <b>once</b> in the total.</li>
           <li>Boundary on the <b>outer face of the external wall</b>, whole floor,
             thin yellow outline with transparent yellow fill. No point outside the wall.</li>
           <li><b>Garden and external sitting are outside the air-conditioning</b> — excluded.
             The empty area under the W.C. at the stairs is excluded too.</li>
           <li><b>Elevator counted once only</b>, on the ground floor. On the first, second
             and any other floor its inner void (inner faces of columns and walls) is
-            excluded <b>directly from that floor's Dimension polygon</b>, so the
-            Dimension's own sq units are already net — no separate lift Dimension.</li>
+            excluded <b>directly from that floor's Dimension polygon</b> on both plans,
+            so each Dimension's own sq units are already net — no separate lift Dimension.</li>
           <li>Auto-detection is a <b>first draft</b>: drag any point to fix it manually
             before downloading.</li>
         </ul>
@@ -871,13 +878,10 @@ function detectFloors(doc){
     var group=byKey[key];
     var arch=bestLabel(group.filter(function(l){return !l.isArea;}));
     var area=bestLabel(group.filter(function(l){return l.isArea;}));
-    if(!arch){
-      warnings.push(floorTitle(key)+': only an area-calculation plan was found, '+
-        'so nothing was placed on it. The yellow area goes on the architectural floor plan only.');
-      return;
-    }
-    var label=arch, r=label._region;
-    var cand=label._cand, pts=null,source='';
+    /* Both plans get the Dimension. If only the area-calculation plan is
+       present, place it there rather than nowhere. */
+    var label=arch||area, r=label._region;
+    var cand=label._cand, pts=null,source='',areaPlan=null;
     var archArea=cand.length?cand[0].area:0;
     var areaCand=area&&area._cand.length?area._cand[0]:null;
     if(arch&&areaCand&&areaCand.area>=archArea*0.75){
@@ -997,7 +1001,12 @@ function detectFloors(doc){
         tdx=bestAligned.dx;tdy=bestAligned.dy;
       }
       pts=areaCand.pts.map(function(p){return{x:p.x+tdx,y:p.y+tdy};});
-      source='boundary traced on the architectural floor plan';
+      /* exact offset back to the area-calculation plan, so the same final
+         boundary (after clipping, snapping and any manual point edits) is
+         placed there too — never a label-to-label guess */
+      areaPlan={dx:-tdx,dy:-tdy,region:area._region};
+      source='boundary traced on the architectural floor plan; same Dimension '+
+        'on the area-calculation plan';
     }
     if(!pts&&cand.length){pts=cand[0].pts;source='boundary polyline found in the drawing';}
     if(!pts){pts=envelope(r);source='outer wall envelope (draft — please trace the corners)';}
@@ -1353,10 +1362,22 @@ function detectFloors(doc){
         else warnings.push(floorTitle(key)+': lift void not found automatically — check the deduction.');
       }
     }
-    floors.push({key:key,name:floorTitle(key),pts:pts,lift:lift,region:r,source:source,include:true});
+    if(arch&&area&&!areaPlan)
+      warnings.push(floorTitle(key)+': an area-calculation plan was found but the '+
+        'boundary could not be aligned to it confidently, so the Dimension is '+
+        'placed on the architectural plan only — check that floor.');
+    if(!arch){
+      source+='; area-calculation plan only (no architectural plan found) — '+
+        'review the boundary, garden / external sitting may still be inside it';
+      if(key!=='GROUND'&&!lift)
+        warnings.push(floorTitle(key)+': lift void could not be found on the '+
+          'area-calculation plan, so no lift deduction was applied — check the area.');
+    }
+    floors.push({key:key,name:floorTitle(key),pts:pts,lift:lift,region:r,source:source,
+      include:true,areaPlan:areaPlan,areaOnly:!arch});
   });
   if(!floors.length)
-    warnings.push('No architectural floor plans were recognised (looking for labels like “GROUND FLOOR PLAN”). You can still draw a boundary manually on the whole sheet.');
+    warnings.push('No floor plans were recognised (looking for labels like “GROUND FLOOR PLAN” or “GROUND FL. AREA PLAN”). You can still draw a boundary manually on the whole sheet.');
   return{floors:floors,scaleDenom:scaleDenom,scaleFound:scaleFound,warnings:warnings,labels:labels};
 }
 function floorAreas(floor,scaleDenom){
@@ -1367,6 +1388,24 @@ function floorAreas(floor,scaleDenom){
   return{gross:gross,lift:lift,net:gross-lift};
 }
 
+/* Every place a floor's Dimension is written: the architectural plan and,
+   when its area-calculation plan was aligned, that plan too — the identical
+   boundary and lift void, translated by the exact detected offset. Editing
+   the architectural points therefore updates both copies on download. */
+function floorPlacements(floor){
+  var out=[{floor:floor,kind:floor.areaOnly?'area':'arch',suffix:floor.key,
+    name:floor.name+(floor.areaOnly?' — Area Plan':''),pts:floor.pts,lift:floor.lift}];
+  if(floor.areaPlan&&!floor.areaOnly){
+    var dx=floor.areaPlan.dx,dy=floor.areaPlan.dy;
+    out.push({floor:floor,kind:'area',suffix:floor.key+'_AREA',
+      name:floor.name+' — Area Plan',
+      pts:floor.pts.map(function(p){return{x:p.x+dx,y:p.y+dy};}),
+      lift:floor.lift?{x0:floor.lift.x0+dx,y0:floor.lift.y0+dy,
+        x1:floor.lift.x1+dx,y1:floor.lift.y1+dy,on:floor.lift.on}:null});
+  }
+  return out;
+}
+
 /* ---- export: ONLY editable Dimension markups, nothing fixed ----
    Proven structure (v10, opened and edited in Autodesk Design Review;
    cloned from a Dimension the engineer drew and saved himself):
@@ -1374,7 +1413,8 @@ function floorAreas(floor,scaleDenom){
      outline, no "Area = X m2" label drawn into the drawing. Moving or
      deleting the Dimension removes the area completely. (An overlay from
      an older export of this tool is stripped if the file is re-uploaded.)
-   - Each architectural floor gets ONE Dimension markup:
+   - Each floor gets ONE Dimension markup per plan — architectural and
+     area-calculation (حساب المساحات) — identical boundary and sq units:
        markup private XML: <Area2D> (never <Dimension>), type Guid
          {4CC35502-D569-4670-BA14-933CD45FDDF1}, Points in paper inches =
          polygon vertices, first vertex repeated, label anchor last;
@@ -1571,6 +1611,8 @@ async function buildDWF(doc,floors,scaleDenom){
   var enc=new TextEncoder(),dec=new TextDecoder('utf-8');
   var included=floors.filter(function(f){return f.include&&f.pts.length>=3;});
   if(!included.length)throw new Error('No floor boundary to save.');
+  var placements=[];
+  included.forEach(function(f){placements=placements.concat(floorPlacements(f));});
   var hasMarkup=!!(doc.markupEntry&&doc.objectDefEntry&&doc.markupPrivateEntry);
   if(!hasMarkup)
     throw new Error('This DWF has no markup section, so the area cannot be saved as an '+
@@ -1581,16 +1623,20 @@ async function buildDWF(doc,floors,scaleDenom){
   function fmtInch(mm){return String(parseFloat((mm/25.4).toPrecision(9)));}
 
   /* --- strip earlier exports of this tool / sample Dimensions on the
-         architectural floors, so re-uploading never duplicates --- */
+         architectural and area-calculation plans, so re-uploading the
+         exported file never duplicates a Dimension on either plan --- */
   var mainStrip=stripStreamAppendage(doc.mainEntry.data,
     /\(Layer \d+ 'AC_BOUNDARY_[^']*'\)\n(?:[^\n]*\n)*?(?=\(Layer \d+ 'AC_BOUNDARY_|\(EndOfDWF\))/g);
   var markupStrip=stripStreamAppendage(doc.markupEntry.data,
     /\(Node \d+ 'AC_AREA_[^']*'\)\n(?:[^\n]*\n)*?(?=\(Node \d+ 'AC_AREA_|\(EndOfDWF\))/g);
   var priv=dec.decode(doc.markupPrivateEntry.data);
   var obj=dec.decode(doc.objectDefEntry.data);
-  var floorBoxes=floors.map(function(f){
-    return f.region||bbox(f.pts);});
-  function onArchFloor(pointsAttr){
+  var floorBoxes=[];
+  floors.forEach(function(f){
+    floorBoxes.push(f.region||bbox(f.pts));
+    if(f.areaPlan&&f.areaPlan.region)floorBoxes.push(f.areaPlan.region);
+  });
+  function onFloorPlan(pointsAttr){
     var nums=pointsAttr.trim().split(/\s+/).map(Number),xs=[],ys=[];
     for(var i=0;i+1<nums.length;i+=2){xs.push(nums[i]*25.4);ys.push(nums[i+1]*25.4);}
     if(!xs.length)return false;
@@ -1603,7 +1649,7 @@ async function buildDWF(doc,floors,scaleDenom){
   priv=priv.replace(/<Area2D\b[^>]*>[\s\S]*?<\/Area2D>|<Area2D\b[^>]*\/>/g,function(m){
     var idM=m.match(/EPlotInstanceID="__Markup_Instance_Id__(\d+)"/);
     var ptsM=m.match(/Points="([^"]*)"/);
-    if(idM&&ptsM&&onArchFloor(ptsM[1])){removedIds.push(idM[1]);return '';}
+    if(idM&&ptsM&&onFloorPlan(ptsM[1])){removedIds.push(idM[1]);return '';}
     return m;
   });
   /* legacy invented <Dimension> elements from older exports of this tool */
@@ -1671,7 +1717,7 @@ async function buildDWF(doc,floors,scaleDenom){
     pad2(nowD.getUTCSeconds())+' GMT)]&#x000D;&#x000A;Created.';
 
   var markupText='',privateDims='',instances='',results=[];
-  included.forEach(function(f){
+  placements.forEach(function(f){
     var dimPts=dimensionPolygon(f);
     var netPaperMm2=polyArea(dimPts);
     var netM2=netPaperMm2*scaleDenom*scaleDenom/1e6;
@@ -1680,7 +1726,7 @@ async function buildDWF(doc,floors,scaleDenom){
     var dimName='Dimension:~ '+sqUnits+' sq units';
     var anchor=labelAnchor(f.pts,liftRectOf(f));
     var nodeId=allocNodeId();
-    markupText+="(Node "+nodeId+" 'AC_AREA_"+f.key+"')\n"+
+    markupText+="(Node "+nodeId+" 'AC_AREA_"+f.suffix+"')\n"+
       '(Color 255,255,0,127)\nF\nP '+dimPts.length+' '+dimPts.map(markPt).join(' ')+'\n'+
       'f\n(Color 255,0,0,255)(Font (Name \'MS Shell Dlg\') (Height 352777))\n'+
       '(Text '+markPt(anchor)+" '~ "+sqUnits+" sq units')\n";
@@ -1708,7 +1754,7 @@ async function buildDWF(doc,floors,scaleDenom){
       '<Property name="Label" value="'+dimName+'" type="string"/>'+
       '<Property name="Modified" value="'+created+'" type="timeInstant"/>'+
       '</Properties></Instance>';
-    results.push({key:f.key,name:f.name,label:label,netM2:netM2,
+    results.push({key:f.floor.key,kind:f.kind,name:f.name,label:label,netM2:netM2,
       sqUnits:sqUnits,nodeId:nodeId,points:dimPts.length,
       liftExcluded:!!liftRectOf(f)});
   });
@@ -1749,8 +1795,9 @@ async function buildDWF(doc,floors,scaleDenom){
   check(!/Locked|Editable|CanDelete|IsLocked/.test(privateDims+instances),
     'no lock/editable fields anywhere (unlocked is their absence)');
   check(privateDims.indexOf('<Dimension')<0&&
-        (privateDims.match(/<Area2D\b/g)||[]).length===included.length,
-    included.length+' Area2D Dimension(s), no invented <Dimension> element');
+        (privateDims.match(/<Area2D\b/g)||[]).length===placements.length,
+    placements.length+' Area2D Dimension(s) on the architectural + '+
+    'area-calculation plans, no invented <Dimension> element');
   check(instances.indexOf('_DisplayType" value="Area Measurement"')>=0&&
         instances.indexOf('_DisplayType" value="Dimension"')<0,
     '_DisplayType is "Area Measurement"');
@@ -1803,13 +1850,17 @@ function buildDXF(floors,scaleDenom){
     pair(100,'AcDbPolyline');pair(90,pts.length);pair(70,1);pair(43,0);
     pts.forEach(function(p){pair(10,(p.x*k).toFixed(4));pair(20,(p.y*k).toFixed(4));});
   }
-  floors.filter(function(f){return f.include&&f.pts.length>=3;}).forEach(function(f){
+  var dxfPlacements=[];
+  floors.filter(function(f){return f.include&&f.pts.length>=3;})
+    .forEach(function(f){dxfPlacements=dxfPlacements.concat(floorPlacements(f));});
+  dxfPlacements.forEach(function(f){
     var dimPts=dimensionPolygon(f);
     var netM2=polyArea(dimPts)*scaleDenom*scaleDenom/1e6;
     var anchor=labelAnchor(f.pts,liftRectOf(f));
-    lwpoly('AC_BOUNDARY_YELLOW',2,dimPts);
+    var layer=f.kind==='area'?'AC_BOUNDARY_YELLOW_AREA_PLAN':'AC_BOUNDARY_YELLOW';
+    lwpoly(layer,2,dimPts);
     pair(0,'TEXT');pair(5,(handle++).toString(16).toUpperCase());pair(330,0);
-    pair(100,'AcDbEntity');pair(8,'AC_BOUNDARY_YELLOW');
+    pair(100,'AcDbEntity');pair(8,layer);
     pair(100,'AcDbText');pair(10,(anchor.x*k).toFixed(4));pair(20,(anchor.y*k).toFixed(4));pair(30,0);
     pair(40,0.35);pair(1,'Area = '+netM2.toFixed(2)+' m2');
   });
@@ -1817,6 +1868,7 @@ function buildDXF(floors,scaleDenom){
   return lines.join('\n')+'\n';
 }
 var Core={parseDWF:parseDWF,detectFloors:detectFloors,floorAreas:floorAreas,
+  floorPlacements:floorPlacements,
   buildDWF:buildDWF,buildDXF:buildDXF,parseW2D:parseW2D,polyArea:polyArea,unzip:unzip,
   flattenShallowSteps:flattenShallowSteps,dimensionPolygon:dimensionPolygon,
   labelAnchor:labelAnchor};
@@ -1844,7 +1896,7 @@ function fmt(n){return n.toFixed(2);}
 function renderFloors(){
   var box=$('floorList');
   if(!state.floors.length){
-    box.innerHTML='<p class="hint">No architectural floors recognised. '+
+    box.innerHTML='<p class="hint">No floor plans recognised. '+
       'Select “Draw new boundary” and trace the floor on the sheet, or check the file.</p>';
   }else{
     box.innerHTML='';
@@ -1852,13 +1904,23 @@ function renderFloors(){
       var a=floorAreas(f,state.scale);
       var div=document.createElement('div');
       div.className='floor'+(i===state.sel?' sel':'')+(f.include?'':' off');
+      var where=f.areaPlan?'Dimension on architectural + area-calculation plans ✓':
+        f.areaOnly?'Dimension on area-calculation plan only':
+        'Dimension on architectural plan only';
       div.innerHTML='<div class="name"><span>'+xmlEsc(f.name)+'</span><span>Area = '+fmt(a.net)+' m²</span></div>'+
-        '<div class="nums">'+f.pts.length+' points<br>'+xmlEsc(f.source)+'</div>';
+        '<div class="nums">'+f.pts.length+' points · '+where+'<br>'+xmlEsc(f.source)+'</div>';
       var btns=document.createElement('div');btns.className='btns';
       var bInc=document.createElement('button');
       bInc.textContent=f.include?'Included ✓':'Excluded';
       bInc.onclick=function(ev){ev.stopPropagation();snapshot();f.include=!f.include;refresh();};
       btns.appendChild(bInc);
+      if(f.areaPlan){
+        var bView=document.createElement('button');
+        bView.textContent=f._viewArea?'View architectural plan':'View area-calculation plan';
+        bView.onclick=function(ev){ev.stopPropagation();state.sel=i;state.selPoint=-1;
+          f._viewArea=!f._viewArea;fitView();refresh();};
+        btns.appendChild(bView);
+      }
       if(f.lift){
         var bLift=document.createElement('button');
         bLift.textContent=f.lift.on?'Lift excluded from Dimension ✓':'Lift included in Dimension';
@@ -1887,7 +1949,8 @@ function renderFloors(){
 }
 function fitView(){
   var f=curFloor();if(!f||!state.doc)return;
-  var r=f.region||bbox(f.pts);
+  var r=(f._viewArea&&f.areaPlan&&f.areaPlan.region)?f.areaPlan.region
+        :(f.region||bbox(f.pts));
   var pad=12;
   state.view={x0:r.x0-pad,y0:r.y0-pad,x1:r.x1+pad,y1:r.y1+pad};
 }
@@ -1946,7 +2009,25 @@ function draw(){
           ctx.fillRect(p2.x-4*t.dpr,p2.y-4*t.dpr,8*t.dpr,8*t.dpr);});
       }
     }
-    if(fi===state.sel){
+    if(f.areaPlan){
+      var adx=f.areaPlan.dx,ady=f.areaPlan.dy;
+      ctx.beginPath();
+      f.pts.forEach(function(p,i){
+        var s6=t.toScreen({x:p.x+adx,y:p.y+ady});
+        if(i===0)ctx.moveTo(s6.x,s6.y);else ctx.lineTo(s6.x,s6.y);});
+      ctx.closePath();
+      ctx.fillStyle=fi===state.sel?'rgba(255,235,0,0.42)':'rgba(255,235,0,0.22)';
+      ctx.fill();
+      ctx.strokeStyle='#e8a400';ctx.lineWidth=1.6*t.dpr;ctx.stroke();
+      if(f.lift&&f.lift.on){
+        var L2=f.lift,a3=t.toScreen({x:L2.x0+adx,y:L2.y1+ady}),
+            b3=t.toScreen({x:L2.x1+adx,y:L2.y0+ady});
+        ctx.fillStyle='#ffffff';ctx.fillRect(a3.x,a3.y,b3.x-a3.x,b3.y-a3.y);
+        ctx.strokeStyle='#e8a400';ctx.lineWidth=1.2*t.dpr;
+        ctx.strokeRect(a3.x,a3.y,b3.x-a3.x,b3.y-a3.y);
+      }
+    }
+    if(fi===state.sel&&!f._viewArea){
       f.pts.forEach(function(p,i){
         var s4=t.toScreen(p);
         ctx.beginPath();ctx.arc(s4.x,s4.y,(i===state.selPoint?7:5)*t.dpr,0,Math.PI*2);
@@ -1988,8 +2069,12 @@ async function loadFile(file){
     var wl=$('warnList');wl.innerHTML='';
     det.warnings.forEach(function(w){var li=document.createElement('li');li.textContent=w;wl.appendChild(li);});
     var total=state.floors.reduce(function(s,f){return s+(f.include?floorAreas(f,state.scale).net:0);},0);
-    setStatus('Done: '+det.floors.length+' architectural floor(s) detected in '+file.name+
-      ' · total Area = '+fmt(total)+' m². Review every yellow point, drag to fix, then download.');
+    var dimCount=state.floors.reduce(function(n,f){
+      return n+(f.include&&f.pts.length>=3?floorPlacements(f).length:0);},0);
+    setStatus('Done: '+det.floors.length+' floor(s) detected in '+file.name+
+      ' · total Area = '+fmt(total)+' m² · '+dimCount+' Dimension(s) will be placed '+
+      '(architectural + area-calculation plans where found). '+
+      'Review every yellow point, drag to fix, then download.');
   }catch(err){
     setStatus('Could not read this file: '+(err&&err.message?err.message:err),true);
   }
@@ -2135,7 +2220,8 @@ $('dlDxf').onclick=function(){
   var base=(state.fileName||'drawing').replace(/\.dwf$/i,'');
   download(new TextEncoder().encode(buildDXF(state.floors,state.scale)),
     base+'_Polyline4MEW.dxf','application/dxf');
-  setStatus('DXF downloaded: closed yellow LWPOLYLINE in metres with its “Area = … m2” label.');
+  setStatus('DXF downloaded: closed yellow LWPOLYLINE in metres with its “Area = … m2” label, '+
+      'on the architectural plan and (layer AC_BOUNDARY_YELLOW_AREA_PLAN) on the area-calculation plan.');
 };
 window.addEventListener('resize',draw);
 draw();
