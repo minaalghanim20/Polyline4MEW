@@ -117,7 +117,7 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
   </header>
 
   <label class="drop" id="dropZone">
-    <input type="file" id="fileInput" accept=".dwf,application/octet-stream">
+    <input type="file" id="fileInput" accept=".dwf,.dwfx,.w2d,application/octet-stream">
     <div class="big">Drop the DWF file here, or tap to choose it</div>
   </label>
   <div class="status" id="status" role="status"></div>
@@ -295,29 +295,60 @@ async function unzip(bytes){
     if(dv.getUint32(i,true)===0x06054b50){eocd=i;break;}}
   if(eocd<0)throw new Error('Not a DWF package (no ZIP directory found).');
   var count=dv.getUint16(eocd+10,true), cdOff=dv.getUint32(eocd+16,true);
-  var cdSize=dv.getUint32(eocd+12,true);
+  var cdSize=dv.getUint32(eocd+12,true), cdEnd=eocd;
+  function u64(p){
+    return dv.getUint32(p,true)+dv.getUint32(p+4,true)*4294967296;
+  }
+  /* ZIP64 end-of-directory, when the plain fields overflow */
+  if((count===0xFFFF||cdOff===0xFFFFFFFF||cdSize===0xFFFFFFFF)&&
+     eocd>=20&&dv.getUint32(eocd-20,true)===0x07064b50){
+    var eocd64=u64(eocd-20+8);
+    if(eocd64+56<=bytes.length&&
+       dv.getUint32(eocd64,true)===0x06064b50){
+      count=u64(eocd64+32);cdSize=u64(eocd64+40);cdOff=u64(eocd64+48);
+      cdEnd=eocd64;
+    }
+  }
   /* DWF writers may count the 12-byte signature in ZIP offsets */
-  var shift=eocd-(cdOff+cdSize);
+  var shift=cdEnd-(cdOff+cdSize);
   var entries=[], pos=cdOff+shift;
   for(var n=0;n<count;n++){
-    if(dv.getUint32(pos,true)!==0x02014b50)break;
+    if(pos+46>bytes.length||dv.getUint32(pos,true)!==0x02014b50)break;
     var method=dv.getUint16(pos+10,true);
     var compSize=dv.getUint32(pos+20,true);
+    var size=dv.getUint32(pos+24,true);
     var nameLen=dv.getUint16(pos+28,true), extraLen=dv.getUint16(pos+30,true), commentLen=dv.getUint16(pos+32,true);
-    var localOff=dv.getUint32(pos+42,true)+shift;
+    var localOff=dv.getUint32(pos+42,true);
+    /* ZIP64 extra field carries the values that overflowed 32 bits */
+    var xp=pos+46+nameLen,xEnd=xp+extraLen;
+    while(xp+4<=xEnd){
+      var xId=dv.getUint16(xp,true),xLen=dv.getUint16(xp+2,true),xv=xp+4;
+      if(xId===0x0001){
+        if(size===0xFFFFFFFF){size=u64(xv);xv+=8;}
+        if(compSize===0xFFFFFFFF){compSize=u64(xv);xv+=8;}
+        if(localOff===0xFFFFFFFF){localOff=u64(xv);xv+=8;}
+      }
+      xp+=4+xLen;
+    }
     var name=new TextDecoder('utf-8').decode(bytes.subarray(pos+46,pos+46+nameLen));
-    entries.push({name:name,method:method,compSize:compSize,localOff:localOff,data:null});
+    entries.push({name:name,method:method,compSize:compSize,size:size,
+      crc:dv.getUint32(pos+16,true),
+      localOff:localOff+shift,data:null,rawComp:null});
     pos+=46+nameLen+extraLen+commentLen;
   }
   for(var e=0;e<entries.length;e++){var en=entries[e];
-    var lo=en.localOff;
-    if(dv.getUint32(lo,true)!==0x04034b50)throw new Error('Corrupt DWF package entry: '+en.name);
-    var ln=dv.getUint16(lo+26,true), le=dv.getUint16(lo+28,true);
-    var start=lo+30+ln+le;
-    var comp=bytes.subarray(start,start+en.compSize);
-    if(en.method===0)en.data=new Uint8Array(comp);
-    else if(en.method===8)en.data=await inflateRaw(comp);
-    else throw new Error('Unsupported compression in DWF entry '+en.name);
+    try{
+      var lo=en.localOff;
+      if(lo+30>bytes.length||dv.getUint32(lo,true)!==0x04034b50)
+        throw new Error('corrupt entry');
+      var ln=dv.getUint16(lo+26,true), le=dv.getUint16(lo+28,true);
+      var start=lo+30+ln+le;
+      var comp=bytes.subarray(start,start+en.compSize);
+      en.rawComp=new Uint8Array(comp);
+      if(en.method===0)en.data=new Uint8Array(comp);
+      else if(en.method===8)en.data=await inflateRaw(comp);
+      else en.data=null; /* unsupported compression: skip this entry */
+    }catch(err){en.data=null;}
   }
   return entries;
 }
@@ -328,8 +359,11 @@ function zipStore(entries,baseOffset){
   var dosTime=((now.getHours()&31)<<11)|((now.getMinutes()&63)<<5)|((Math.floor(now.getSeconds()/2))&31);
   var dosDate=(((now.getFullYear()-1980)&127)<<9)|(((now.getMonth()+1)&15)<<5)|(now.getDate()&31);
   entries.forEach(function(en){
-    var nameBytes=enc.encode(en.name), crc=crc32(en.data), size=en.data.length;
-    var stored=en.compData||en.data, method=en.compData?8:0;
+    var nameBytes=enc.encode(en.name),
+        crc=en.crc!==undefined?en.crc:crc32(en.data),
+        size=en.size!==undefined?en.size:en.data.length;
+    var stored=en.compData||en.data,
+        method=en.method!==undefined?en.method:(en.compData?8:0);
     var lh=new DataView(new ArrayBuffer(30));
     lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint16(6,0x800,true);
     lh.setUint16(8,method,true);lh.setUint16(10,dosTime,true);lh.setUint16(12,dosDate,true);
@@ -360,7 +394,7 @@ async function zipPackage(entries,baseOffset){
   if(typeof CompressionStream!=='undefined'){
     for(var i=0;i<entries.length;i++){
       var en=entries[i];
-      if(en.data.length<1024)continue;
+      if(en.compData||en.method!==undefined||en.data.length<1024)continue;
       try{
         var cs=new CompressionStream('deflate-raw');
         var stream=new Blob([en.data]).stream().pipeThrough(cs);
@@ -372,226 +406,808 @@ async function zipPackage(entries,baseOffset){
   return zipStore(entries,baseOffset);
 }
 
-/* ---- W2D (WHIP) parser: geometry subset used by AutoCAD DWF ---- */
+/* ---- W2D (WHIP) parser ----
+   Geometry subset used by AutoCAD DWF, plus recovery: a record this
+   parser does not know (e.g. opcode 0x17 in files plotted with other
+   entities/settings) must never abort the whole drawing. Candidate
+   record formats are tried and validated by trial-parsing the records
+   that follow; the format that leads to a long clean run is learned
+   for that opcode and reused. If no format fits, parsing resyncs at
+   the next plausible record. Only the unsupported record is skipped. */
 function parseW2D(bytes,transform){
   var segs=[],polys=[],texts=[],warnings=[];
-  var cur={x:0,y:0},visible=true,fill=false,color=null;
-  var scaleX=transform.scaleX,scaleY=transform.scaleY,offX=transform.offX||0,offY=transform.offY||0;
-  var plotInfo=null;
+  var scaleX=transform.scaleX,scaleY=transform.scaleY,
+      offX=transform.offX||0,offY=transform.offY||0;
+  var plotInfo=null,learned={},unknownOps={},recovered=0,skippedBytes=0,
+      learnedCount=0,scanCount=0,learnedFont={};
+  var debugLog=transform.debug?[]:null;
+  var len=bytes.length;
+  var dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   function P(x,y){return{x:x*scaleX+offX,y:y*scaleY+offY};}
-  function addSeg(a,b){if(visible&&dist(a,b)>0.01)segs.push([a.x,a.y,b.x,b.y]);}
-  function addPoly(pts,closed){
+  function plausible(p){
+    return isFinite(p.x)&&isFinite(p.y)&&
+      p.x>=-10000&&p.x<=60000&&p.y>=-10000&&p.y<=60000;
+  }
+  function plausibleTrial(p){
+    return isFinite(p.x)&&isFinite(p.y)&&
+      p.x>=-2000&&p.x<=25000&&p.y>=-2000&&p.y<=25000;
+  }
+  function addSeg(a,b){
+    if(plausible(a)&&plausible(b)&&dist(a,b)>0.01)segs.push([a.x,a.y,b.x,b.y]);
+  }
+  function addPts(pts,closed,asPoly,visible,fill,color){
     if(!visible||pts.length<2)return;
     for(var i=0;i<pts.length-1;i++)addSeg(pts[i],pts[i+1]);
     if(closed&&pts.length>2)addSeg(pts[pts.length-1],pts[0]);
-    if(pts.length>=3)polys.push({pts:pts,fill:fill,color:color});
+    if(asPoly&&pts.length>=3)polys.push({pts:pts,fill:fill,color:color});
   }
-  var dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
-  var pos=0,len=bytes.length;
-  function i16(){if(pos+2>len){pos=len;return 0;}var v=dv.getInt16(pos,true);pos+=2;return v;}
-  function u16(){if(pos+2>len){pos=len;return 0;}var v=dv.getUint16(pos,true);pos+=2;return v;}
-  function i32(){if(pos+4>len){pos=len;return 0;}var v=dv.getInt32(pos,true);pos+=4;return v;}
-  function u32(){if(pos+4>len){pos=len;return 0;}var v=dv.getUint32(pos,true);pos+=4;return v;}
-  function quoted(){
-    if(bytes[pos]!==0x27)return '';
-    pos++;var out=[];
-    while(pos<len){
-      var c=bytes[pos];
-      if(c===0x5C&&bytes[pos+1]===0x27){out.push(0x27);pos+=2;continue;}
-      if(c===0x27){if(bytes[pos+1]===0x27){out.push(0x27);pos+=2;continue;}break;}
-      out.push(c);pos++;
+  /* low-level readers: return null instead of reading past the end */
+  function rdI16(p){return p+2<=len?dv.getInt16(p,true):null;}
+  function rdU16(p){return p+2<=len?dv.getUint16(p,true):null;}
+  function rdI32(p){return p+4<=len?dv.getInt32(p,true):null;}
+  function rdU32(p){return p+4<=len?dv.getUint32(p,true):null;}
+  function quotedAt(p){
+    if(bytes[p]!==0x27)return null;
+    var out=[],i=p+1;
+    while(i<len&&i-p<=20000){
+      var c=bytes[i];
+      if(c===0x5C&&bytes[i+1]===0x27){out.push(0x27);i+=2;continue;}
+      if(c===0x27){
+        if(bytes[i+1]===0x27){out.push(0x27);i+=2;continue;}
+        var raw=new Uint8Array(out),text;
+        try{text=new TextDecoder('utf-8').decode(raw);}
+        catch(e){text=new TextDecoder('iso-8859-1').decode(raw);}
+        return{text:text,next:i+1};
+      }
+      out.push(c);i++;
     }
-    pos++;
-    var raw=new Uint8Array(out);
-    try{return new TextDecoder('utf-8').decode(raw);}
-    catch(e){return new TextDecoder('iso-8859-1').decode(raw);}
+    return null;
   }
-  function whipString(){
-    if(bytes[pos]===0x7B){ /* { count, UTF-16LE chars, } */
-      pos++;var n=u32(),raw=bytes.subarray(pos,pos+n*2);pos+=n*2;
-      if(bytes[pos]===0x7D)pos++;
-      try{return new TextDecoder('utf-16le').decode(raw);}catch(e){return '';}
+  function whipStringAt(p){
+    if(bytes[p]===0x7B){ /* { count, UTF-16LE chars, } */
+      var n=rdU32(p+1);
+      if(n===null||n>20000||p+5+n*2>len)return null;
+      var raw=bytes.subarray(p+5,p+5+n*2),next=p+5+n*2,text='';
+      if(bytes[next]===0x7D)next++;
+      try{text=new TextDecoder('utf-16le').decode(raw);}catch(e){text='';}
+      return{text:text,next:next};
     }
-    return quoted();
+    return quotedAt(p);
   }
-  function asciiBlock(){
-    var depth=0,start=pos;
-    while(pos<len){var c=bytes[pos];
-      if(c===0x27){quoted();continue;}
+  function asciiBlockAt(p){
+    var depth=0,i=p;
+    while(i<len&&i-p<=262144){
+      var c=bytes[i];
+      if(c!==0x09&&c!==0x0A&&c!==0x0D&&(c<0x20||c>0x7E))return null;
+      if(c===0x27){var q=quotedAt(i);if(!q)return null;i=q.next;continue;}
+      if(c===0x7B){ /* UTF-16 string inside an ASCII block */
+        var n=rdU32(i+1);
+        if(n!==null&&n<=20000&&i+5+n*2<=len&&bytes[i+5+n*2]===0x7D){
+          i=i+5+n*2+1;continue;
+        }
+      }
       if(c===0x28)depth++;
-      else if(c===0x29){depth--;pos++;if(depth===0)break;continue;}
-      pos++;}
-    return new TextDecoder('iso-8859-1').decode(bytes.subarray(start,pos));
+      else if(c===0x29){depth--;i++;if(depth===0)break;continue;}
+      i++;
+    }
+    if(depth!==0||i-p<3)return null;
+    var text=new TextDecoder('iso-8859-1').decode(bytes.subarray(p,i));
+    if(!/^\([A-Za-z][A-Za-z0-9_]*[\s)]/.test(text))return null;
+    return{text:text,next:i};
   }
-  function readLine(){var start=pos;while(pos<len&&bytes[pos]!==0x0A)pos++;
-    var s=new TextDecoder('iso-8859-1').decode(bytes.subarray(start,pos));if(pos<len)pos++;return s;}
-  function relPoints(count,bits){
-    var pts=[];
+  function lineAt(p){
+    var i=p;
+    while(i<len&&bytes[i]!==0x0A&&i-p<=20000){
+      var c=bytes[i];
+      if(c!==0x09&&c!==0x0D&&(c<0x20||c>0x7E))return null;
+      i++;
+    }
+    if(i>=len||bytes[i]!==0x0A)return null;
+    return{text:new TextDecoder('iso-8859-1').decode(bytes.subarray(p,i)),next:i+1};
+  }
+  function count8At(p){
+    if(p>=len)return null;
+    var c=bytes[p];
+    if(c===0){
+      var v=rdU16(p+1);
+      return v===null?null:{count:v+256,next:p+3};
+    }
+    return{count:c,next:p+1};
+  }
+  function relPts(p,cur0,count,bits,extraPerPt){
+    if(count<0||count>200000)return null;
+    var step=(bits===16?4:8)+(extraPerPt||0);
+    if(p+count*step>len)return null;
+    var pts=[],cur={x:cur0.x,y:cur0.y};
     for(var i=0;i<count;i++){
-      var dx=bits===16?i16():i32(), dy=bits===16?i16():i32();
-      cur={x:cur.x+dx,y:cur.y+dy};pts.push(P(cur.x,cur.y));}
-    return pts;
+      var dx,dy;
+      if(bits===16){dx=dv.getInt16(p,true);dy=dv.getInt16(p+2,true);}
+      else{dx=dv.getInt32(p,true);dy=dv.getInt32(p+4,true);}
+      p+=step;cur={x:cur.x+dx,y:cur.y+dy};pts.push(P(cur.x,cur.y));
+    }
+    return{pts:pts,cur:cur,next:p};
   }
-  function count8(){var c=bytes[pos++];if(c===0)c=u16()+256;return c;}
-  var guard=0,debugLog=transform.debug?[]:null;
-  while(pos<len){
-    if(++guard>4000000){warnings.push('Drawing stream too large; stopped early.');break;}
-    var opPos=pos,op=bytes[pos++];
-    if(debugLog)debugLog.push({pos:opPos,op:op,x:cur.x*scaleX+offX,y:cur.y*scaleY+offY});
-    if(op===0x28){ /* ( ... ) */
-      pos--;var block=asciiBlock();
-      var m=block.match(/\(PlotInfo[^()]*\(\(([-0-9.eE+]+)\s+([-0-9.eE+]+)\s+([-0-9.eE+]+)\)\s*\(([-0-9.eE+]+)\s+([-0-9.eE+]+)\s+([-0-9.eE+]+)\)\s*\(([-0-9.eE+]+)\s+([-0-9.eE+]+)\s+([-0-9.eE+]+)\)\)/);
-      if(m)plotInfo={scaleX:parseFloat(m[1]),scaleY:parseFloat(m[5]),offX:parseFloat(m[7]),offY:parseFloat(m[8])};
-      var tm=block.match(/\(Text\s+(-?\d+)\s*,\s*(-?\d+)\s+'([^']*)'\)/);
-      if(tm)texts.push({text:tm[3],x:parseInt(tm[1],10)*scaleX+offX,y:parseInt(tm[2],10)*scaleY+offY});
-      if(block.indexOf('(EndOfDWF)')===0)break;
-      continue;
+  function arcPts(cur0,dx,dy,r,a0,a1){
+    var cur={x:cur0.x+dx,y:cur0.y+dy},cen=P(cur.x,cur.y),
+        rr=Math.abs(r*scaleX),pts=[];
+    var s=a0/65536*Math.PI*2,e=a1/65536*Math.PI*2;
+    if(e<=s)e+=Math.PI*2;
+    var steps=Math.max(4,Math.min(36,Math.round((e-s)/(Math.PI/12))));
+    for(var i=0;i<=steps;i++){
+      var a=s+(e-s)*i/steps;
+      pts.push({x:cen.x+rr*Math.cos(a),y:cen.y+rr*Math.sin(a)});
     }
-    if(op===0x7B){ /* { compressed / extended block */
-      var size=u32();
-      if(size>0&&pos+size<=len){pos+=size;if(bytes[pos]===0x7D)pos++;}
-      else{warnings.push('Compressed drawing block could not be read; geometry may be partial.');break;}
-      continue;
+    return{pts:pts,cur:cur};
+  }
+  function rectPts(a,b){
+    return[a,{x:b.x,y:a.y},b,{x:a.x,y:b.y}];
+  }
+  /* Candidate formats for an unknown opcode. Each returns the record
+     end + new current point, or null. Geometry from a guessed format
+     is drawn as segments only, never as a boundary candidate polygon,
+     so a hatch/triangle record cannot become a floor boundary. */
+  function applyFormat(fmt,p,cur0){
+    var c,r,i,groups;
+    switch(fmt){
+      case 'contour16':case 'contour32':
+        c=count8At(p);if(!c||c.count<1||c.count>512)return null;
+        p=c.next;groups=[];var curC={x:cur0.x,y:cur0.y};
+        for(i=0;i<c.count;i++){
+          var cc=count8At(p);if(!cc||cc.count<1)return null;
+          r=relPts(cc.next,curC,cc.count,fmt==='contour16'?16:32,0);
+          if(!r)return null;
+          groups.push(r.pts);curC=r.cur;p=r.next;
+        }
+        return{next:p,cur:curC,groups:groups,closed:true,segOnly:true};
+      case 'gouraud16':case 'gouraud32':
+        c=count8At(p);if(!c||c.count<1)return null;
+        r=relPts(c.next,cur0,c.count,fmt==='gouraud16'?16:32,4);
+        return r?{next:r.next,cur:r.cur,discard:true}:null;
+      case 'countRel16':case 'countRel32':
+        c=count8At(p);if(!c||c.count<1)return null;
+        r=relPts(c.next,cur0,c.count,fmt==='countRel16'?16:32,0);
+        return r?{next:r.next,cur:r.cur,pts:r.pts,closed:true,segOnly:true}:null;
+      case 'u16Rel16':case 'u16Rel32':
+        c=rdU16(p);if(c===null||c<1||c>60000)return null;
+        r=relPts(p+2,cur0,c,fmt==='u16Rel16'?16:32,0);
+        return r?{next:r.next,cur:r.cur,pts:r.pts,closed:true,segOnly:true}:null;
+      case 'i32Rel16':case 'i32Rel32':
+        c=rdI32(p);if(c===null||c<1||c>200000)return null;
+        r=relPts(p+4,cur0,c,fmt==='i32Rel16'?16:32,0);
+        return r?{next:r.next,cur:r.cur,pts:r.pts,closed:true,segOnly:true}:null;
+      case 'text32':case 'text16':
+        var tdx=fmt==='text32'?rdI32(p):rdI16(p),
+            tdy=fmt==='text32'?rdI32(p+4):rdI16(p+2);
+        if(tdx===null||tdy===null)return null;
+        var ts=whipStringAt(p+(fmt==='text32'?8:4));
+        if(!ts)return null;
+        var tcur={x:cur0.x+tdx,y:cur0.y+tdy},tp=P(tcur.x,tcur.y);
+        return{next:ts.next,cur:tcur,
+          texts:ts.text?[{text:ts.text,x:tp.x,y:tp.y}]:[]};
+      case 'arcLike':
+        var adx=rdI32(p),ady=rdI32(p+4),ar=rdI32(p+8),
+            aa0=rdU16(p+12),aa1=rdU16(p+14);
+        if(adx===null||ady===null||ar===null||aa0===null||aa1===null)return null;
+        var ap=arcPts(cur0,adx,ady,ar,aa0,aa1);
+        return{next:p+16,cur:ap.cur,pts:ap.pts,segOnly:true};
+      case 'rect32':case 'rect16':
+        r=relPts(p,cur0,2,fmt==='rect32'?32:16,0);
+        return r?{next:r.next,cur:r.cur,pts:rectPts(r.pts[0],r.pts[1]),
+          closed:true,segOnly:true}:null;
+      case 'stringOnly':
+        var ss=whipStringAt(p);
+        return ss?{next:ss.next,cur:cur0,discard:true}:null;
+      case 'len32Skip':case 'len32SkipId':
+        var lp=fmt==='len32Skip'?p:p+2,lv=rdU32(lp);
+        if(lv===null||lv<1||lp+4+lv>len)return null;
+        return{next:lp+4+lv,cur:cur0,discard:true};
+      case 'len16Skip':
+        var lv2=rdU16(p);
+        if(lv2===null||lv2<1||p+2+lv2>len)return null;
+        return{next:p+2+lv2,cur:cur0,discard:true};
+      case 'countSkip2':case 'countSkip4':case 'countSkip8':
+        c=count8At(p);if(!c||c.count<1)return null;
+        var per=fmt==='countSkip2'?2:fmt==='countSkip4'?4:8;
+        if(c.next+c.count*per>len)return null;
+        return{next:c.next+c.count*per,cur:cur0,discard:true};
+      case 'asciiLine':
+        var ln=lineAt(p);
+        return ln?{next:ln.next,cur:cur0,discard:true}:null;
+      default:
+        if(fmt.indexOf('skip')===0){
+          var n=parseInt(fmt.slice(4),10);
+          return p+n<=len?{next:p+n,cur:cur0,discard:true}:null;
+        }
+        return null;
     }
-    if(op===0x7D)continue;
-    if(op===0x56){visible=true;continue;}
-    if(op===0x76){visible=false;continue;}
-    if(op===0x46){fill=true;continue;}
-    if(op===0x66){fill=false;continue;}
-    if(op===0x4F){cur={x:i32(),y:i32()};continue;}
-    if(op===0x63){pos++;continue;}                 /* colour index */
-    if(op===0x03){color=[bytes[pos],bytes[pos+1],bytes[pos+2],bytes[pos+3]];pos+=4;continue;}
+  }
+  var FORMATS=['contour16','contour32','gouraud16','gouraud32',
+    'countRel16','countRel32','u16Rel16','u16Rel32','i32Rel16','i32Rel32',
+    'text32','text16','rect32','rect16','arcLike','stringOnly',
+    'len32Skip','len32SkipId','len16Skip',
+    'countSkip4','countSkip8','countSkip2','asciiLine',
+    'skip1','skip2','skip3','skip4','skip5','skip6','skip7','skip8',
+    'skip9','skip10','skip11','skip12','skip13','skip14','skip15',
+    'skip16','skip18','skip20','skip24','skip28','skip32','skip40',
+    'skip48','skip64','skip96','skip128'];
+  function recPtsPlausible(rec){
+    var ok=true;
+    function check(pts){
+      if(!pts)return;
+      for(var i=0;i<pts.length;i++)
+        if(!plausibleTrial(pts[i])){ok=false;return;}
+    }
+    check(rec.pts);
+    if(rec.groups)rec.groups.forEach(check);
+    if(rec.texts)rec.texts.forEach(function(t){
+      if(!plausibleTrial(t)||t.text.length>500)ok=false;
+    });
+    if(rec.origin&&!plausibleTrial(rec.origin))ok=false;
+    return ok;
+  }
+  function fontKnownEnd(q,mask){
+    var fp=q+2;
+    if(mask&0x0001){var fs=whipStringAt(fp);if(!fs)return null;fp=fs.next;}
+    if(mask&0x0002)fp+=1;
+    if(mask&0x0008)fp+=1;
+    if(mask&0x0020)fp+=4;
+    if(mask&0x0080)fp+=2;
+    if(mask&0x0400)fp+=4;
+    return fp<=len?fp:null;
+  }
+  /* One record. Returns null for an unknown/invalid record; the state
+     is only committed by the caller on success. extra maps opcode ->
+     candidate format being trial-validated (or already learned). */
+  function step(st,extra){
+    var p=st.pos;
+    if(p>=len)return null;
+    var op=bytes[p],q=p+1,cur=st.cur;
+    function rec(o){
+      o.op=op;o.pos=p;
+      if(o.cur===undefined)o.cur=cur;
+      if(o.visible===undefined)o.visible=st.visible;
+      if(o.fill===undefined)o.fill=st.fill;
+      if(o.color===undefined)o.color=st.color;
+      return o;
+    }
+    var fmt=(extra&&extra[op])||learned[op];
+    if(fmt){
+      var fr=applyFormat(fmt,q,cur);
+      if(!fr)return null;
+      fr.fromFormat=fmt;
+      return rec(fr);
+    }
+    if(op===0x28){ /* ( ... ) extended ASCII */
+      var block=asciiBlockAt(p);
+      if(!block)return null;
+      var out={next:block.next,kind:'ascii',texts:[]},m;
+      var pm=block.text.match(/\(PlotInfo[^()]*\(\(([-0-9.eE+]+)\s+([-0-9.eE+]+)\s+([-0-9.eE+]+)\)\s*\(([-0-9.eE+]+)\s+([-0-9.eE+]+)\s+([-0-9.eE+]+)\)\s*\(([-0-9.eE+]+)\s+([-0-9.eE+]+)\s+([-0-9.eE+]+)\)\)/);
+      if(pm){
+        out.plotInfo={scaleX:parseFloat(pm[1]),scaleY:parseFloat(pm[5]),
+          offX:parseFloat(pm[7]),offY:parseFloat(pm[8])};
+        var pw=block.text.match(/\(PlotInfo\s+\S+\s+[-0-9.eE+]+\s+(\w+)\s+([-0-9.eE+]+)\s+([-0-9.eE+]+)/);
+        if(pw){
+          var unit=/^in/i.test(pw[1])?25.4:1;
+          out.plotInfo.paperW=parseFloat(pw[2])*unit;
+          out.plotInfo.paperH=parseFloat(pw[3])*unit;
+        }
+      }
+      var tmRe=/\(Text\s+(-?\d+)\s*,\s*(-?\d+)\s+'((?:[^']|'')*)'\)/g;
+      while((m=tmRe.exec(block.text))){
+        var tp=P(parseInt(m[1],10),parseInt(m[2],10));
+        out.texts.push({text:m[3].replace(/''/g,"'"),x:tp.x,y:tp.y});
+      }
+      if(block.text.indexOf('(EndOfDWF)')===0)out.end=true;
+      return rec(out);
+    }
+    if(op===0x7B){ /* { size, extended-binary data } (images etc.) */
+      var size=rdU32(q);
+      if(size===null||size<1||q+4+size>len)return null;
+      var next=q+4+size;
+      if(bytes[next]===0x7D)next++;
+      return rec({next:next,kind:'extended',discard:true});
+    }
+    if(op===0x7D||op===0x0D||op===0x0A||op===0x20||op===0x09)
+      return rec({next:q,discard:true});
+    if(op===0x56)return rec({next:q,visible:true,discard:true});
+    if(op===0x76)return rec({next:q,visible:false,discard:true});
+    if(op===0x46)return rec({next:q,fill:true,discard:true});
+    if(op===0x66)return rec({next:q,fill:false,discard:true});
+    if(op===0x4F){
+      var ox=rdI32(q),oy=rdI32(q+4);
+      if(ox===null||oy===null)return null;
+      return rec({next:q+8,cur:{x:ox,y:oy},origin:P(ox,oy),discard:true});
+    }
+    if(op===0x63)return q<len?rec({next:q+1,discard:true}):null;
+    if(op===0x03){
+      if(q+4>len)return null;
+      return rec({next:q+4,
+        color:[bytes[q],bytes[q+1],bytes[q+2],bytes[q+3]],discard:true});
+    }
     if(op===0x06){ /* font */
-      var mask=u16(),ok=true;
-      if(mask&0x0001)whipString();
-      if(mask&0x0002)pos+=1;
-      if(mask&0x0008)pos+=1;
-      if(mask&0x0020)pos+=4;
-      if(mask&0x0080)pos+=2;
-      if(mask&0x0400)pos+=4;
-      if(mask&~0x04AB)ok=false;
-      if(!ok){warnings.push('Unsupported font record in drawing; geometry may be partial.');break;}
-      continue;
+      var mask=rdU16(q);
+      if(mask===null)return null;
+      var fp=fontKnownEnd(q,mask);
+      if(fp===null)return null;
+      if(mask&~0x04AB){
+        if(learnedFont[mask]===undefined)return null;
+        fp+=learnedFont[mask];
+        if(fp>len)return null;
+      }
+      return rec({next:fp,discard:true});
     }
-    if(op===0x0C){var pts=relPoints(2,16);addSeg(pts[0],pts[1]);continue;}
-    if(op===0x6C){var pts2=relPoints(2,32);addSeg(pts2[0],pts2[1]);continue;}
-    if(op===0x10||op===0x14){var c1=count8();var pp=relPoints(c1,16);addPoly(pp,op===0x14);continue;}
-    if(op===0x8D){var c2=count8();relPoints(c2,16);continue;}
-    if(op===0x6D){var c3=count8();relPoints(c3,32);continue;}
+    if(op===0x0C||op===0x6C){ /* line, 16/32-bit relative */
+      var lr=relPts(q,cur,2,op===0x0C?16:32,0);
+      return lr?rec({next:lr.next,cur:lr.cur,pts:lr.pts}):null;
+    }
+    if(op===0x10||op===0x14){ /* polyline / polygon, 16-bit relative */
+      var pc=count8At(q);if(!pc)return null;
+      var pr=relPts(pc.next,cur,pc.count,16,0);
+      return pr?rec({next:pr.next,cur:pr.cur,pts:pr.pts,
+        closed:op===0x14,asPoly:true}):null;
+    }
+    if(op===0x8D||op===0x6D||op===0x74){ /* polymarker / polytriangle */
+      var mc=count8At(q);if(!mc)return null;
+      var mr=relPts(mc.next,cur,mc.count,op===0x8D?16:32,0);
+      return mr?rec({next:mr.next,cur:mr.cur,discard:true}):null;
+    }
+    if(op===0x67){ /* Gouraud polytriangle, 32-bit relative + RGBA */
+      var gc=count8At(q);if(!gc)return null;
+      var gr=relPts(gc.next,cur,gc.count,32,4);
+      return gr?rec({next:gr.next,cur:gr.cur,discard:true}):null;
+    }
     if(op===0x92){ /* arc / circle */
-      var dx=i32(),dy=i32(),r=i32(),a0=u16(),a1=u16();
-      cur={x:cur.x+dx,y:cur.y+dy};
-      var cen=P(cur.x,cur.y),rr=Math.abs(r*scaleX);
-      var s=a0/65536*Math.PI*2,e=a1/65536*Math.PI*2;
-      if(e<=s)e+=Math.PI*2;
-      var steps=Math.max(4,Math.min(36,Math.round((e-s)/(Math.PI/12)))),prev=null;
-      for(var i=0;i<=steps;i++){var a=s+(e-s)*i/steps;
-        var pt={x:cen.x+rr*Math.cos(a),y:cen.y+rr*Math.sin(a)};
-        if(prev)addSeg(prev,pt);prev=pt;}
-      continue;
+      var dx=rdI32(q),dy=rdI32(q+4),r=rdI32(q+8),
+          a0=rdU16(q+12),a1=rdU16(q+14);
+      if(dx===null||dy===null||r===null||a0===null||a1===null)return null;
+      var ap=arcPts(cur,dx,dy,r,a0,a1);
+      return rec({next:q+16,cur:ap.cur,pts:ap.pts});
     }
     if(op===0x65){ /* ellipse */
-      var dx2=i32(),dy2=i32(),maj=i32(),min2=i32(),ea0=u16(),ea1=u16();u16();
-      cur={x:cur.x+dx2,y:cur.y+dy2};
-      var cen2=P(cur.x,cur.y),rx=Math.abs(maj*scaleX),ry=Math.abs(min2*scaleY);
-      var s2=ea0/65536*Math.PI*2,e2=ea1/65536*Math.PI*2;
-      if(e2<=s2)e2+=Math.PI*2;
-      var steps2=Math.max(4,Math.min(36,Math.round((e2-s2)/(Math.PI/12)))),prev2=null;
-      for(var j=0;j<=steps2;j++){var a2=s2+(e2-s2)*j/steps2;
-        var pt2={x:cen2.x+rx*Math.cos(a2),y:cen2.y+ry*Math.sin(a2)};
-        if(prev2)addSeg(prev2,pt2);prev2=pt2;}
-      continue;
+      var edx=rdI32(q),edy=rdI32(q+4),maj=rdI32(q+8),min2=rdI32(q+12),
+          ea0=rdU16(q+16),ea1=rdU16(q+18),tilt=rdU16(q+20);
+      if(edx===null||edy===null||maj===null||min2===null||
+         ea0===null||ea1===null||tilt===null)return null;
+      var ecur={x:cur.x+edx,y:cur.y+edy},cen=P(ecur.x,ecur.y),
+          rx=Math.abs(maj*scaleX),ry=Math.abs(min2*scaleY),epts=[];
+      var es=ea0/65536*Math.PI*2,ee=ea1/65536*Math.PI*2;
+      if(ee<=es)ee+=Math.PI*2;
+      var esteps=Math.max(4,Math.min(36,Math.round((ee-es)/(Math.PI/12))));
+      for(var ei=0;ei<=esteps;ei++){
+        var ea=es+(ee-es)*ei/esteps;
+        epts.push({x:cen.x+rx*Math.cos(ea),y:cen.y+ry*Math.sin(ea)});
+      }
+      return rec({next:q+22,cur:ecur,pts:epts});
     }
     if(op===0x78){ /* text */
-      var tdx=i32(),tdy=i32();cur={x:cur.x+tdx,y:cur.y+tdy};
-      var str=whipString(),tp=P(cur.x,cur.y);
-      if(str)texts.push({text:str,x:tp.x,y:tp.y});
-      continue;
+      var tdx=rdI32(q),tdy=rdI32(q+4);
+      if(tdx===null||tdy===null)return null;
+      var ts=whipStringAt(q+8);if(!ts)return null;
+      var tcur={x:cur.x+tdx,y:cur.y+tdy},tp2=P(tcur.x,tcur.y);
+      return rec({next:ts.next,cur:tcur,
+        texts:ts.text?[{text:ts.text,x:tp2.x,y:tp2.y}]:[]});
     }
     if(op===0x18){ /* text with bounds */
-      var bdx=i32(),bdy=i32();cur={x:cur.x+bdx,y:cur.y+bdy};
-      var str2=whipString(),tp2=P(cur.x,cur.y);
-      pos+=2;relPoints(4,32);pos+=1;
-      if(str2)texts.push({text:str2,x:tp2.x,y:tp2.y});
-      continue;
+      var bdx=rdI32(q),bdy=rdI32(q+4);
+      if(bdx===null||bdy===null)return null;
+      var bs=whipStringAt(q+8);if(!bs)return null;
+      var bcur={x:cur.x+bdx,y:cur.y+bdy},bp=P(bcur.x,bcur.y);
+      if(bs.next+2>len)return null;
+      var br=relPts(bs.next+2,bcur,4,32,0);
+      if(!br||br.next+1>len)return null;
+      return rec({next:br.next+1,cur:br.cur,
+        texts:bs.text?[{text:bs.text,x:bp.x,y:bp.y}]:[]});
     }
-    if(op===0x50){ /* P count x,y x,y ... */
-      var line=readLine(),nums=line.match(/-?\d+/g)||[];
-      if(nums.length>=7){var cnt=parseInt(nums[0],10),pp2=[];
-        for(var k=0;k<cnt&&1+k*2+1<nums.length;k++)
-          pp2.push(P(parseInt(nums[1+k*2],10),parseInt(nums[2+k*2],10)));
-        if(pp2.length)cur={x:(pp2[pp2.length-1].x-offX)/scaleX,y:(pp2[pp2.length-1].y-offY)/scaleY};
-        addPoly(pp2,true);}
-      continue;
+    /* ASCII-letter records: 'P count x,y ...', 'L x,y x,y', 'T x,y
+       'text'', etc. A printable line is always safe to consume. */
+    if((op>=0x41&&op<=0x5A)||(op>=0x61&&op<=0x7A)){
+      var ln=lineAt(p);
+      if(ln&&/^.\s+[-0-9'"]/.test(ln.text)){
+        var body=ln.text.slice(1),nums=body.match(/-?\d+(?:\.\d+)?/g)||[];
+        nums=nums.map(Number);
+        var letter=String.fromCharCode(op);
+        if(letter==='P'&&nums.length>=7){
+          var cnt=nums[0],pp=[];
+          for(var k=0;k<cnt&&1+k*2+1<nums.length;k++)
+            pp.push(P(nums[1+k*2],nums[2+k*2]));
+          if(pp.length){
+            var last=pp[pp.length-1];
+            return rec({next:ln.next,pts:pp,closed:true,asPoly:true,
+              cur:{x:(last.x-offX)/scaleX,y:(last.y-offY)/scaleY}});
+          }
+        }
+        if((letter==='L'||letter==='R')&&nums.length>=4){
+          var la=P(nums[0],nums[1]),lb=P(nums[2],nums[3]);
+          return rec({next:ln.next,
+            pts:letter==='R'?rectPts(la,lb):[la,lb],
+            closed:letter==='R',asPoly:letter==='R',
+            cur:{x:nums[2],y:nums[3]}});
+        }
+        if(letter==='C'&&nums.length>=3){
+          var cc=P(nums[0],nums[1]),cr2=Math.abs(nums[2]*scaleX),cpts=[];
+          for(var ci=0;ci<=24;ci++){
+            var ca=ci/24*Math.PI*2;
+            cpts.push({x:cc.x+cr2*Math.cos(ca),y:cc.y+cr2*Math.sin(ca)});
+          }
+          return rec({next:ln.next,pts:cpts,cur:{x:nums[0],y:nums[1]}});
+        }
+        if(letter==='T'&&nums.length>=2){
+          var tq=body.match(/'((?:[^']|'')*)'/),tp3=P(nums[0],nums[1]);
+          return rec({next:ln.next,cur:{x:nums[0],y:nums[1]},
+            texts:tq?[{text:tq[1].replace(/''/g,"'"),x:tp3.x,y:tp3.y}]:[]});
+        }
+        return rec({next:ln.next,discard:true});
+      }
+      /* binary-letter records used by other plotters */
+      if(op===0x70){ /* 'p' polygon, 32-bit relative */
+        var ppc=count8At(q);if(!ppc)return null;
+        var ppr=relPts(ppc.next,cur,ppc.count,32,0);
+        return ppr?rec({next:ppr.next,cur:ppr.cur,pts:ppr.pts,
+          closed:true,asPoly:true}):null;
+      }
+      if(op===0x62){ /* 'b' Bezier, 32-bit relative control points */
+        var bc=count8At(q);if(!bc)return null;
+        var brr=relPts(bc.next,cur,bc.count,32,0);
+        return brr?rec({next:brr.next,cur:brr.cur,pts:brr.pts,
+          segOnly:true}):null;
+      }
+      if(op===0x6B){ /* 'k' contour set, 32-bit relative */
+        var kf=applyFormat('contour32',q,cur);
+        return kf?rec(kf):null;
+      }
+      if(op===0x72){ /* 'r' rectangle, 32-bit relative corners */
+        var rr=relPts(q,cur,2,32,0);
+        return rr?rec({next:rr.next,cur:rr.cur,
+          pts:rectPts(rr.pts[0],rr.pts[1]),closed:true,asPoly:true}):null;
+      }
+      if(op===0x77||op===0x57){ /* line weight, binary */
+        return rdI32(q)===null?null:rec({next:q+4,discard:true});
+      }
+      return null;
     }
-    if(op===0x4C||op===0x52||op===0x43||op===0x54||op===0x57){readLine();continue;}
-    if(op===0x0D||op===0x0A||op===0x20||op===0x09)continue;
-    warnings.push('Unsupported drawing opcode 0x'+op.toString(16)+' at '+pos+'; geometry may be partial.');
-    break;
+    return null;
   }
-  return{segs:segs,polys:polys,texts:texts,warnings:warnings,plotInfo:plotInfo,debugLog:debugLog};
+  /* Trial-parse from a state without collecting geometry. Clean means
+     every record was known and plausible until the record/byte limit,
+     EndOfDWF, or the end of the stream. */
+  function trial(st0,extra,maxRec,maxBytes){
+    var st={pos:st0.pos,cur:st0.cur,visible:st0.visible,
+      fill:st0.fill,color:st0.color};
+    var score=0,records=0,start=st.pos;
+    while(records<maxRec&&st.pos<len&&st.pos-start<maxBytes){
+      var r=step(st,extra);
+      if(!r||!recPtsPlausible(r))
+        return{score:score,records:records,clean:false,end:false};
+      records++;
+      score+=10+(r.pts?Math.min(r.pts.length,20):0)+
+        (r.groups?10:0)+(r.texts?r.texts.length*15:0)+
+        (r.kind==='ascii'?5:0)+(r.origin?3:0);
+      st={pos:r.next,cur:r.cur,visible:r.visible,fill:r.fill,color:r.color};
+      if(r.end)return{score:score,records:records,clean:true,end:true};
+    }
+    return{score:score,records:records,clean:true,end:st.pos>=len};
+  }
+  function commit(st,r){
+    if(debugLog)debugLog.push({pos:r.pos,op:r.op,
+      x:st.cur.x*scaleX+offX,y:st.cur.y*scaleY+offY});
+    if(r.plotInfo)plotInfo=r.plotInfo;
+    if(r.groups)r.groups.forEach(function(g){
+      addPts(g,r.closed,false,r.visible,r.fill,r.color);});
+    else if(r.pts)
+      addPts(r.pts,r.closed,r.asPoly&&!r.segOnly,r.visible,r.fill,r.color);
+    if(r.texts)r.texts.forEach(function(t){
+      if(plausible(t))texts.push(t);});
+    return{pos:r.next,cur:r.cur,visible:r.visible,fill:r.fill,color:r.color};
+  }
+  /* Recover from an unknown record at st.pos: first learn its format,
+     else resync at the next record that trial-parses cleanly. A format
+     or resync point is only trusted after a long clean trial run, so a
+     wrong guess that merely lands on some later record boundary does
+     not win over the exact record length. */
+  var CORE_OPS={0x03:1,0x06:1,0x0C:1,0x10:1,0x14:1,0x18:1,0x28:1,0x46:1,
+    0x4F:1,0x56:1,0x63:1,0x65:1,0x67:1,0x6C:1,0x6D:1,0x74:1,0x76:1,
+    0x78:1,0x7B:1,0x8D:1,0x92:1};
+  function recover(st){
+    var op=bytes[st.pos];
+    function trialFrom(pos,cur,extra){
+      return trial({pos:pos,cur:cur,visible:st.visible,fill:st.fill,
+        color:st.color},extra,600,262144);
+    }
+    function longClean(t){return t.clean&&(t.records>=600||t.end);}
+    if(op===0x06){
+      /* font with fields this parser does not know: known fields plus
+         a fixed number of extra bytes for this mask */
+      var mask=rdU16(st.pos+1),fp0=mask===null?null:fontKnownEnd(st.pos+1,mask);
+      if(fp0!==null){
+        var bestFont=null;
+        for(var k=0;k<=64;k++){
+          if(fp0+k>len)break;
+          var tf=trialFrom(fp0+k,st.cur,null);
+          if(longClean(tf)){
+            learnedFont[mask]=k;
+            return{st:{pos:fp0+k,cur:st.cur,visible:st.visible,
+              fill:st.fill,color:st.color},learned:true};
+          }
+          if(tf.clean&&tf.records>=40&&
+             (!bestFont||tf.score>bestFont.score))
+            bestFont={k:k,score:tf.score};
+        }
+        if(bestFont){
+          learnedFont[mask]=bestFont.k;
+          return{st:{pos:fp0+bestFont.k,cur:st.cur,visible:st.visible,
+            fill:st.fill,color:st.color},learned:true};
+        }
+      }
+    }else if(!CORE_OPS[op]){
+      var best=null;
+      for(var fi=0;fi<FORMATS.length;fi++){
+        var fmt=FORMATS[fi],fr=applyFormat(fmt,st.pos+1,st.cur);
+        if(!fr)continue;
+        var cand={op:op,pos:st.pos,next:fr.next,cur:fr.cur,
+          visible:st.visible,fill:st.fill,color:st.color,
+          pts:fr.pts,groups:fr.groups,closed:fr.closed,segOnly:true,
+          texts:fr.texts,discard:fr.discard};
+        if(!recPtsPlausible(cand))continue;
+        var extra={};extra[op]=fmt;
+        var t=trialFrom(fr.next,fr.cur,extra);
+        if(longClean(t)){
+          learned[op]=fmt;
+          return{st:commit(st,cand),learned:true};
+        }
+        if(t.clean&&t.records>=40&&(!best||t.score>best.score))
+          best={fmt:fmt,rec:cand,score:t.score};
+      }
+      if(best){
+        learned[op]=best.fmt;
+        return{st:commit(st,best.rec),learned:true};
+      }
+    }
+    /* Resync scan. State-setting records first (origin/ascii/...), so
+       the current point is reset instead of shifted; earliest long
+       clean run wins, which keeps the skipped span as small as possible. */
+    var limit=Math.min(len,st.pos+262144),bestScan=null;
+    var passes=[
+      {0x28:1,0x7B:1,0x4F:1,0x56:1,0x76:1,0x46:1,0x66:1,0x63:1,0x03:1,0x06:1},
+      {0x0C:1,0x10:1,0x14:1,0x18:1,0x6C:1,0x78:1,0x65:1,0x92:1,0x8D:1,
+       0x6D:1,0x70:1,0x74:1,0x67:1}];
+    for(var pi=0;pi<passes.length;pi++){
+      for(var s=st.pos+1;s<limit;s++){
+        if(!passes[pi][bytes[s]])continue;
+        var t2=trial({pos:s,cur:st.cur,visible:st.visible,fill:st.fill,
+          color:st.color},null,300,131072);
+        if(t2.clean&&(t2.records>=300||t2.end)){
+          skippedBytes+=s-st.pos;
+          return{st:{pos:s,cur:st.cur,visible:st.visible,fill:st.fill,
+            color:st.color},learned:false};
+        }
+        if(t2.clean&&t2.records>=40&&
+           (!bestScan||t2.score-(s-st.pos)>bestScan.score))
+          bestScan={pos:s,score:t2.score-(s-st.pos)};
+      }
+      if(bestScan)break;
+    }
+    if(bestScan){
+      skippedBytes+=bestScan.pos-st.pos;
+      return{st:{pos:bestScan.pos,cur:st.cur,visible:st.visible,
+        fill:st.fill,color:st.color},learned:false};
+    }
+    return null;
+  }
+  var st={pos:0,cur:{x:0,y:0},visible:true,fill:false,color:null};
+  var guard=0;
+  while(st.pos<len){
+    if(++guard>4000000){
+      warnings.push('Drawing stream too large; stopped early.');break;
+    }
+    var r=step(st,null);
+    if(r&&r.fromFormat&&!recPtsPlausible(r)){
+      delete learned[r.op];
+      r=null;
+    }
+    if(r){
+      var end=r.end;
+      st=commit(st,r);
+      if(end)break;
+      continue;
+    }
+    if(len-st.pos<8)break; /* truncated tail record: keep the rest */
+    var op=bytes[st.pos];
+    var rec2=recovered<500?recover(st):null;
+    if(!rec2){
+      warnings.push('Unsupported drawing opcode 0x'+op.toString(16)+
+        ' at '+(st.pos+1)+'; geometry may be partial.');
+      break;
+    }
+    unknownOps[op]=(unknownOps[op]||0)+1;
+    recovered++;
+    if(rec2.learned)learnedCount++;else scanCount++;
+    st=rec2.st;
+  }
+  if(recovered){
+    var ops=Object.keys(unknownOps).slice(0,3).map(function(k){
+      return '0x'+Number(k).toString(16);}).join(', ');
+    if(scanCount)
+      warnings.push('Skipped '+scanCount+' unsupported drawing record'+
+        (scanCount===1?'':'s')+' ('+ops+'); the rest of the drawing was read.');
+    else
+      warnings.push('Unsupported drawing record ('+ops+
+        ') read compatibly; drawing complete.');
+  }
+  return{segs:segs,polys:polys,texts:texts,warnings:warnings,
+    plotInfo:plotInfo,debugLog:debugLog};
 }
 
 /* ---- DWF package ---- */
 function findEntry(entries,href){
   if(!href)return null;
   var norm=href.replace(/\//g,'\\');
-  for(var i=0;i<entries.length;i++)if(entries[i].name===norm)return entries[i];
-  var base=norm.split('\\').pop();
-  for(var j=0;j<entries.length;j++)if(entries[j].name.split('\\').pop()===base)return entries[j];
+  var i;
+  for(i=0;i<entries.length;i++)if(entries[i].name===norm)return entries[i];
+  var normLow=norm.toLowerCase();
+  for(i=0;i<entries.length;i++)
+    if(entries[i].name.replace(/\//g,'\\').toLowerCase()===normLow)
+      return entries[i];
+  var base=norm.split('\\').pop().toLowerCase();
+  for(i=0;i<entries.length;i++)
+    if(entries[i].name.split(/[\\/]/).pop().toLowerCase()===base)
+      return entries[i];
   return null;
 }
-function attr(tag,name){var m=tag.match(new RegExp(name+'="([^"]*)"'));return m?m[1]:null;}
+function attr(tag,name){
+  var m=tag.match(new RegExp(name+'="([^"]*)"','i'))||
+        tag.match(new RegExp(name+"='([^']*)'",'i'));
+  return m?m[1]:null;
+}
 async function parseDWF(arrayBuffer){
   var bytes=new Uint8Array(arrayBuffer);
-  var prefix=null,zipBytes=bytes;
-  if(bytes[0]===0x28){ /* (DWF V06.20) */
-    var end=bytes.indexOf(0x29);
-    if(end>0&&end<40){prefix=bytes.subarray(0,end+1);zipBytes=bytes.subarray(end+1);}
+  var head=new TextDecoder('iso-8859-1').decode(bytes.subarray(0,8));
+  if(head.indexOf('%PDF')===0)
+    throw new Error('This is a PDF file. Plot the drawing to DWF and upload the DWF.');
+  if(/^AC1[0-9]{3}/.test(head))
+    throw new Error('This is a DWG file. Plot it to DWF in AutoCAD and upload the DWF.');
+  var zipAt=-1;
+  for(var zi=0;zi+4<=Math.min(bytes.length,1024);zi++){
+    if(bytes[zi]===0x50&&bytes[zi+1]===0x4B&&
+       bytes[zi+2]===0x03&&bytes[zi+3]===0x04){zipAt=zi;break;}
   }
-  var entries=await unzip(zipBytes);
+  function sheetDoc(mainEntry,transformHint,paperHint,extra){
+    /* first pass only to read the PlotInfo transform, then real parse */
+    var probe=parseW2D(
+      mainEntry.data.subarray(0,Math.min(mainEntry.data.length,200000)),
+      {scaleX:(transformHint&&transformHint.scaleX)||1,
+       scaleY:(transformHint&&transformHint.scaleY)||1,offX:0,offY:0});
+    var pi=probe.plotInfo;
+    var transform={
+      scaleX:(transformHint&&transformHint.scaleX)||(pi&&pi.scaleX)||1,
+      scaleY:(transformHint&&transformHint.scaleY)||(pi&&pi.scaleY)||1,
+      offX:(transformHint&&transformHint.offX)||
+        ((transformHint&&transformHint.scaleX)?0:(pi&&pi.offX)||0),
+      offY:(transformHint&&transformHint.offY)||
+        ((transformHint&&transformHint.scaleY)?0:(pi&&pi.offY)||0)};
+    var geom=parseW2D(mainEntry.data,transform);
+    var paper=(paperHint&&paperHint.w)?paperHint:
+      (pi&&pi.paperW?{w:pi.paperW,h:pi.paperH}:{w:0,h:0});
+    var doc={mainEntry:mainEntry,transform:transform,paper:paper,
+      segs:geom.segs,polys:geom.polys,texts:geom.texts,
+      warnings:geom.warnings.slice()};
+    Object.keys(extra||{}).forEach(function(k){doc[k]=extra[k];});
+    return doc;
+  }
+  if(zipAt<0){
+    /* plain W2D stream (old WHIP/DWF without the ZIP package) */
+    if(bytes[0]!==0x28)
+      throw new Error('Not a DWF file. Plot the drawing to DWF and upload the DWF.');
+    var plain=sheetDoc({name:'drawing.w2d',data:bytes},null,null,{
+      prefix:new Uint8Array(0),entries:[],descriptor:'',
+      descriptorEntry:null,manifestEntry:null,mainRes:null,
+      markupRes:null,markupEntry:null,objectDefEntry:null,
+      markupPrivateEntry:null,sheetCount:1});
+    plain.warnings.push('No markup section in this file — DXF only.');
+    return plain;
+  }
+  var prefix=zipAt>0?bytes.subarray(0,zipAt):null;
+  var entries=await unzip(bytes.subarray(zipAt));
   var dec=new TextDecoder('utf-8');
-  var descriptor=null,descriptorEntry=null,manifestEntry=null;
+  var manifestEntry=null,descriptors=[];
   entries.forEach(function(en){
-    if(/descriptor\.xml$/i.test(en.name)){
-      var txt=dec.decode(en.data);
-      if(txt.indexOf('ePlot:Page')>=0){descriptor=txt;descriptorEntry=en;}
-    }
     if(/manifest\.xml$/i.test(en.name))manifestEntry=en;
+    if(/descriptor\.xml$/i.test(en.name)&&en.data){
+      var txt=dec.decode(en.data);
+      if(/2d streaming graphics/i.test(txt)||/:Page\b|<Page\b/.test(txt))
+        descriptors.push({entry:en,text:txt});
+    }
   });
-  if(!descriptor)throw new Error('No drawing sheet found in this DWF (descriptor.xml missing).');
-  var resources=[];
-  var tagRe=/<ePlot:(?:GraphicResource|Resource|FontResource)\b[^>]*>/g,m;
-  while((m=tagRe.exec(descriptor))){
-    var t=m[0],tr=attr(t,'transform'),nums=tr?tr.trim().split(/\s+/).map(Number):null;
-    resources.push({role:attr(t,'role'),href:attr(t,'href'),objectId:attr(t,'objectId'),
-      scaleX:nums?nums[0]:1,scaleY:nums?nums[5]:1,
-      offX:nums&&nums.length>12?nums[12]:0,offY:nums&&nums.length>13?nums[13]:0});
+  if(!descriptors.length){
+    var isDwfx=entries.some(function(en){
+      return /\[Content_Types\]\.xml$/i.test(en.name)||
+        /\.xps$/i.test(en.name)||/FixedPage/i.test(en.name);});
+    if(isDwfx)
+      throw new Error('This is a DWFx file. Plot/export it as DWF (not DWFx) and upload again.');
+    /* no sheet descriptor: fall back to the largest W2D stream */
+    var w2ds=entries.filter(function(en){
+      return /\.w2d$/i.test(en.name)&&en.data;})
+      .sort(function(a,b){return b.data.length-a.data.length;});
+    if(!w2ds.length)
+      throw new Error('No drawing sheet found in this DWF (descriptor.xml missing).');
+    var bare=sheetDoc(w2ds[0],null,null,{
+      prefix:prefix?new Uint8Array(prefix):
+        new TextEncoder().encode('(DWF V06.20)'),
+      entries:entries,descriptor:'',descriptorEntry:null,
+      manifestEntry:manifestEntry,mainRes:null,markupRes:null,
+      markupEntry:null,objectDefEntry:null,markupPrivateEntry:null,
+      sheetCount:1});
+    bare.warnings.push('No markup section in this file — DXF only.');
+    return bare;
   }
-  function res(role){for(var i=0;i<resources.length;i++)if(resources[i].role===role)return resources[i];return null;}
-  var mainRes=res('2d streaming graphics');
-  if(!mainRes)throw new Error('No 2D graphics stream found in this DWF.');
-  var mainEntry=findEntry(entries,mainRes.href);
-  if(!mainEntry)throw new Error('Graphics stream missing from DWF package.');
-  /* first pass only to read PlotInfo transform, then real parse */
-  var probe=parseW2D(mainEntry.data.subarray(0,Math.min(mainEntry.data.length,200000)),
-    {scaleX:mainRes.scaleX,scaleY:mainRes.scaleY,offX:0,offY:0});
-  var transform={scaleX:mainRes.scaleX||(probe.plotInfo&&probe.plotInfo.scaleX)||1,
-    scaleY:mainRes.scaleY||(probe.plotInfo&&probe.plotInfo.scaleY)||1,
-    offX:mainRes.offX||0,offY:mainRes.offY||0};
-  var geom=parseW2D(mainEntry.data,transform);
-  var paperM=descriptor.match(/<ePlot:Paper[^>]*width="([\d.]+)"[^>]*height="([\d.]+)"/);
-  return{
-    prefix:prefix?new Uint8Array(prefix):new TextEncoder().encode('(DWF V06.20)'),
-    entries:entries,descriptor:descriptor,descriptorEntry:descriptorEntry,manifestEntry:manifestEntry,
-    mainRes:mainRes,mainEntry:mainEntry,transform:transform,
-    markupRes:res('2d vector markup'),
-    markupEntry:res('2d vector markup')?findEntry(entries,res('2d vector markup').href):null,
-    objectDefEntry:res('markup object definition')?findEntry(entries,res('markup object definition').href):null,
-    markupPrivateEntry:res('markup private')?findEntry(entries,res('markup private').href):null,
-    paper:paperM?{w:parseFloat(paperM[1]),h:parseFloat(paperM[2])}:{w:0,h:0},
-    segs:geom.segs,polys:geom.polys,texts:geom.texts,warnings:geom.warnings
-  };
+  function resourcesOf(descriptor){
+    var resources=[],tagRe=/<[\w.-]+(?::[\w.-]+)?\b[^>]*>/g,m;
+    while((m=tagRe.exec(descriptor))){
+      var t=m[0],role=attr(t,'role');
+      if(!role)continue;
+      var tr=attr(t,'transform'),
+          nums=tr?tr.trim().split(/\s+/).map(Number):null;
+      resources.push({role:role,href:attr(t,'href'),
+        objectId:attr(t,'objectId'),mime:attr(t,'mime'),
+        scaleX:nums?nums[0]:0,scaleY:nums&&nums.length>5?nums[5]:0,
+        offX:nums&&nums.length>12?nums[12]:0,
+        offY:nums&&nums.length>13?nums[13]:0});
+    }
+    return resources;
+  }
+  function pickRes(resources,rolePart){
+    for(var i=0;i<resources.length;i++)
+      if(resources[i].role.toLowerCase().indexOf(rolePart)>=0)
+        return resources[i];
+    return null;
+  }
+  var sheets=[];
+  descriptors.forEach(function(d){
+    var resources=resourcesOf(d.text);
+    var mainRes=pickRes(resources,'2d streaming graphics')||
+      resources.filter(function(r){
+        return /w2d/i.test(r.mime||'')&&
+          !/markup|symbol|thumbnail/i.test(r.role);})[0]||null;
+    var mainEntry=mainRes?findEntry(entries,mainRes.href):null;
+    if(!mainEntry||!mainEntry.data)return;
+    var paperTag=d.text.match(/<[\w.:-]*Paper\b[^>]*>/i);
+    var paper=null;
+    if(paperTag){
+      var unit=/^in/i.test(attr(paperTag[0],'units')||'')?25.4:1;
+      paper={w:parseFloat(attr(paperTag[0],'width'))*unit||0,
+             h:parseFloat(attr(paperTag[0],'height'))*unit||0};
+    }
+    var markupRes=pickRes(resources,'2d vector markup');
+    var doc=sheetDoc(mainEntry,mainRes,paper,{
+      prefix:prefix?new Uint8Array(prefix):
+        new TextEncoder().encode('(DWF V06.20)'),
+      entries:entries,descriptor:d.text,descriptorEntry:d.entry,
+      manifestEntry:manifestEntry,mainRes:mainRes,markupRes:markupRes,
+      markupEntry:markupRes?findEntry(entries,markupRes.href):null,
+      objectDefEntry:(function(){
+        var r=pickRes(resources,'markup object definition');
+        return r?findEntry(entries,r.href):null;})(),
+      markupPrivateEntry:(function(){
+        var r=pickRes(resources,'markup private');
+        return r?findEntry(entries,r.href):null;})(),
+      sheetCount:descriptors.length});
+    var floorLabels=doc.texts.filter(function(t){
+      return /\b(BASEMENT|GROUND|FIRST|SECOND|THIRD|FOURTH|FIFTH)\b[^A-Z0-9]*(FL\.?|FLOOR)?\s*(AREA\s*)?PLAN\b/i
+        .test(t.text);}).length;
+    doc._score=floorLabels*10000+doc.texts.length*10+
+      Math.min(doc.segs.length,100000)/100+doc.polys.length/10;
+    sheets.push(doc);
+  });
+  if(!sheets.length)
+    throw new Error('No 2D graphics stream found in this DWF.');
+  sheets.sort(function(a,b){return b._score-a._score;});
+  var doc=sheets[0];
+  delete doc._score;
+  if(descriptors.length>1)
+    doc.warnings.push('Used the sheet with the floor plans ('+
+      descriptors.length+' sheets in file).');
+  if(!(doc.markupEntry&&doc.objectDefEntry&&doc.markupPrivateEntry))
+    doc.warnings.push('No markup section in this file — DXF only.');
+  return doc;
 }
 
 
@@ -964,20 +1580,62 @@ function floorTitle(key){return key.charAt(0)+key.slice(1).toLowerCase()+' Floor
 function detectFloors(doc){
   var warnings=doc.warnings.slice();
   var labels=[];
+  var ORDINAL={'1ST':'FIRST','2ND':'SECOND','3RD':'THIRD','4TH':'FOURTH',
+    '5TH':'FIFTH','6TH':'SIXTH','7TH':'SEVENTH','8TH':'EIGHTH',
+    '9TH':'NINTH','10TH':'TENTH'};
   doc.texts.forEach(function(t){
     var s=t.text.replace(/\\[A-Za-z][^;]*;/g,'').trim().toUpperCase();
-    var m=s.match(/\b(BASEMENT|GROUND|FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH)\b[^A-Z0-9]*(?:FL\.?|FLOOR)?\s*(AREA\s+PLAN|PLAN)\b/);
-    if(m&&s.indexOf('ELEVATION')<0)
-      labels.push({key:m[1],isArea:/AREA/.test(m[2]),x:t.x,y:t.y,raw:t.text});
+    if(s.indexOf('ELEVATION')>=0||s.indexOf('SECTION')>=0)return;
+    var key=null,m;
+    m=s.match(/\b(BASEMENT|GROUND|FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH)\b[^A-Z0-9]*(?:FL\.?|FLOOR)?\s*(?:AREA\s*(?:PLAN|CALCULATION)?|PLAN)\b/);
+    if(m)key=m[1];
+    /* labels without PLAN must look like a title, not an address line
+       such as "... Tower -10th Floor" in the title block */
+    var titleLike=s.length<=36&&s.indexOf(',')<0;
+    if(!key&&titleLike&&(m=s.match(/^[^A-Z0-9]{0,3}(BASEMENT|GROUND|FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH)\s+(?:FL\.?|FLOOR)\b/)))
+      key=m[1];
+    if(!key&&titleLike&&(m=s.match(/^[^A-Z0-9]{0,3}(1ST|2ND|3RD|4TH|5TH|6TH|7TH|8TH|9TH|10TH)\s+(?:FL\.?|FLOOR)\b/)))
+      key=ORDINAL[m[1]];
+    if(!key&&titleLike&&(m=s.match(/^[^A-Z0-9]{0,3}LEVEL\s*(BASEMENT|GROUND|0?[0-9])\b[^A-Z0-9]*(?:AREA\s*)?(?:PLAN|FLOOR)\b/))){
+      var lv=m[1];
+      key=lv==='BASEMENT'?'BASEMENT':lv==='GROUND'?'GROUND':
+        ['BASEMENT','GROUND','FIRST','SECOND','THIRD','FOURTH','FIFTH',
+         'SIXTH','SEVENTH','EIGHTH','NINTH'][parseInt(lv,10)]||null;
+    }
+    if(!key)return;
+    var isArea=/\bAREA\b/.test(s);
+    /* drop exact duplicate labels (shadow/double text records) */
+    var dup=labels.some(function(l){
+      return l.key===key&&l.isArea===isArea&&
+        Math.hypot(l.x-t.x,l.y-t.y)<2;});
+    if(!dup)labels.push({key:key,isArea:isArea,x:t.x,y:t.y,raw:t.text,
+      plan:/\b(PLAN|CALCULATION)\b/.test(s)});
+  });
+  /* a real PLAN title beats a bare "X FLOOR AREA" table entry */
+  labels=labels.filter(function(l){
+    if(l.plan)return true;
+    return !labels.some(function(o){
+      return o.key===l.key&&o.isArea===l.isArea&&o.plan;});
   });
   /* drawing scale near labels */
   var scaleDenom=100,scaleFound=false;
   doc.texts.forEach(function(t){
-    var m=t.text.match(/SCALE[^0-9]*1\s*[\/:]\s*(\d+)/i);
+    var m=t.text.match(/SCALE[^0-9]{0,12}1\s*[\/:=-]\s*(\d+)/i);
     if(m&&!scaleFound){scaleDenom=parseInt(m[1],10);scaleFound=true;}
   });
   function regionFor(label){
-    return{x0:label.x-182,x1:label.x+182,y0:label.y-20,y1:label.y+300};
+    var halfW=182,regionH=300,nearest=1e18;
+    labels.forEach(function(l){
+      if(l===label)return;
+      nearest=Math.min(nearest,Math.hypot(l.x-label.x,l.y-label.y));
+    });
+    if(nearest>520){
+      halfW=Math.min(650,nearest/2);
+      if(doc.paper&&doc.paper.h>450)
+        regionH=Math.min(950,Math.max(300,doc.paper.h*0.92));
+    }
+    return{x0:label.x-halfW,x1:label.x+halfW,
+      y0:label.y-20,y1:label.y+regionH};
   }
   function inRegion(p,r){return p.x>=r.x0&&p.x<=r.x1&&p.y>=r.y0&&p.y<=r.y1;}
   /* cleaned polygon + bbox + area, computed once per drawing polygon
@@ -1564,7 +2222,7 @@ function detectFloors(doc){
       include:true,areaPlan:areaPlan,areaOnly:!arch});
   });
   if(!floors.length)
-    warnings.push('No floors recognised — draw manually.');
+    warnings.push('No floor labels recognised — draw the boundary manually.');
   return{floors:floors,scaleDenom:scaleDenom,scaleFound:scaleFound,warnings:warnings,labels:labels};
 }
 function floorAreas(floor,scaleDenom){
@@ -2017,7 +2675,12 @@ async function buildDWF(doc,floors,scaleDenom){
   });
 
   var entries=doc.entries.map(function(en){
-    return{name:en.name,data:newData[en.name]||en.data};});
+    if(newData[en.name])return{name:en.name,data:newData[en.name]};
+    if(en.data)return{name:en.name,data:en.data};
+    /* entry this parser could not decompress: pass it through as-is */
+    return{name:en.name,data:en.rawComp||new Uint8Array(0),
+      compData:en.rawComp,method:en.method,crc:en.crc,size:en.size};
+  });
   var zip=await zipPackage(entries,doc.prefix.length);
   var out=new Uint8Array(doc.prefix.length+zip.length);
   out.set(doc.prefix,0);out.set(zip,doc.prefix.length);
@@ -2238,7 +2901,10 @@ async function loadFile(file){
     var wl=$('warnList');wl.innerHTML='';
     det.warnings.forEach(function(w){var li=document.createElement('li');li.textContent=w;wl.appendChild(li);});
     var total=state.floors.reduce(function(s,f){return s+(f.include?floorAreas(f,state.scale).net:0);},0);
-    setStatus('Done — '+det.floors.length+' floors · Total Area = '+fmt(total)+' m²');
+    if(det.floors.length)
+      setStatus('Done — '+det.floors.length+' floors · Total Area = '+fmt(total)+' m²');
+    else
+      setStatus('Drawing read — no floor labels found. Draw the boundary manually.');
   }catch(err){
     setStatus('Could not read file: '+(err&&err.message?err.message:err),true);
   }
@@ -2363,13 +3029,13 @@ $('dlDwf').onclick=async function(){
   try{
     setStatus('Saving…');
     var res=await buildDWF(state.doc,state.floors,state.scale);
-    var base=(state.fileName||'drawing').replace(/\.dwf$/i,'');
+    var base=(state.fileName||'drawing').replace(/\.(dwf|dwfx|w2d)$/i,'');
     download(res.bytes,base+'_Polyline4MEW.dwf','application/octet-stream');
     setStatus('DWF downloaded ✓');
   }catch(err){setStatus('Download failed: '+(err&&err.message?err.message:err),true);}
 };
 $('dlDxf').onclick=function(){
-  var base=(state.fileName||'drawing').replace(/\.dwf$/i,'');
+  var base=(state.fileName||'drawing').replace(/\.(dwf|dwfx|w2d)$/i,'');
   download(new TextEncoder().encode(buildDXF(state.floors,state.scale)),
     base+'_Polyline4MEW.dxf','application/dxf');
   setStatus('DXF downloaded ✓');
