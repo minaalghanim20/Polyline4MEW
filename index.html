@@ -101,9 +101,10 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
       <div class="eng">Engineer Mina Mousa</div>
       <div class="sub">MEW air-conditioning area polyline from a DWF drawing — upload the DWF,
         review and edit the yellow area point by point on the architectural floor plans,
-        then download the DWF with the area saved inside it as an unlocked, editable
-        Dimension — click it in Autodesk Design Review and its polyline points open
-        for editing. No yellow overlay is drawn over it to block the click.</div>
+        then download the DWF with each area saved inside it as ONE unlocked, editable
+        Dimension, and nothing else: no fixed yellow fill, no outline and no label are
+        drawn into the original drawing, so moving or deleting the Dimension in
+        Autodesk Design Review removes the area completely.</div>
     </div>
     <div class="saving" aria-label="Saving time">
       <div class="t">Saving time</div>
@@ -148,10 +149,27 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
             thin yellow outline with transparent yellow fill. No point outside the wall.</li>
           <li><b>Garden and external sitting are outside the air-conditioning</b> — excluded.
             The empty area under the W.C. at the stairs is excluded too.</li>
-          <li><b>Elevator counted once only</b>, on the ground floor. On the other floors its
-            inner white void (inner faces of columns and walls) is deducted.</li>
+          <li><b>Elevator counted once only</b>, on the ground floor. On the first, second
+            and any other floor its inner void (inner faces of columns and walls) is
+            excluded <b>directly from that floor's Dimension polygon</b>, so the
+            Dimension's own sq units are already net — no separate lift Dimension.</li>
           <li>Auto-detection is a <b>first draft</b>: drag any point to fix it manually
             before downloading.</li>
+        </ul>
+        <h3>How the DWF is saved (proven in Design Review)</h3>
+        <ul class="rules">
+          <li><b>Only editable Dimension markups.</b> The original drawing stream is
+            left byte-for-byte untouched — no fixed yellow overlay, no outline,
+            no “Area = … m2” label inside the DWF.</li>
+          <li>Each Dimension is written exactly as Design Review writes it:
+            <b>Area2D</b> markup, display type <b>Area Measurement</b>, name
+            “Dimension:~ N sq units”, yellow 50% fill with no border and red text.</li>
+          <li><b>No lock fields at all</b> — that absence is what makes the Dimension
+            unlocked, editable and deletable. Invented lock settings are what broke
+            the earlier files.</li>
+          <li>Polygon point counts are exact, stream braces balanced, descriptor
+            sizes refreshed, and every export is self-checked before download:
+            sq units must match the Dimension polygon itself.</li>
         </ul>
       </section>
     </div>
@@ -338,20 +356,21 @@ function zipStore(entries,baseOffset){
   var dosDate=(((now.getFullYear()-1980)&127)<<9)|(((now.getMonth()+1)&15)<<5)|(now.getDate()&31);
   entries.forEach(function(en){
     var nameBytes=enc.encode(en.name), crc=crc32(en.data), size=en.data.length;
+    var stored=en.compData||en.data, method=en.compData?8:0;
     var lh=new DataView(new ArrayBuffer(30));
     lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint16(6,0x800,true);
-    lh.setUint16(8,0,true);lh.setUint16(10,dosTime,true);lh.setUint16(12,dosDate,true);
-    lh.setUint32(14,crc,true);lh.setUint32(18,size,true);lh.setUint32(22,size,true);
+    lh.setUint16(8,method,true);lh.setUint16(10,dosTime,true);lh.setUint16(12,dosDate,true);
+    lh.setUint32(14,crc,true);lh.setUint32(18,stored.length,true);lh.setUint32(22,size,true);
     lh.setUint16(26,nameBytes.length,true);lh.setUint16(28,0,true);
-    chunks.push(new Uint8Array(lh.buffer),nameBytes,en.data);
+    chunks.push(new Uint8Array(lh.buffer),nameBytes,stored);
     var ch=new DataView(new ArrayBuffer(46));
     ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);
-    ch.setUint16(8,0x800,true);ch.setUint16(10,0,true);
+    ch.setUint16(8,0x800,true);ch.setUint16(10,method,true);
     ch.setUint16(12,dosTime,true);ch.setUint16(14,dosDate,true);
-    ch.setUint32(16,crc,true);ch.setUint32(20,size,true);ch.setUint32(24,size,true);
+    ch.setUint32(16,crc,true);ch.setUint32(20,stored.length,true);ch.setUint32(24,size,true);
     ch.setUint16(28,nameBytes.length,true);ch.setUint32(42,offset+baseOffset,true);
     central.push(new Uint8Array(ch.buffer),nameBytes);
-    offset+=30+nameBytes.length+size;
+    offset+=30+nameBytes.length+stored.length;
   });
   var cdSize=central.reduce(function(s,c){return s+c.length;},0);
   var eo=new DataView(new ArrayBuffer(22));
@@ -361,6 +380,23 @@ function zipStore(entries,baseOffset){
   var total=all.reduce(function(s,c){return s+c.length;},0), out=new Uint8Array(total), p=0;
   all.forEach(function(c){out.set(c,p);p+=c.length;});
   return out;
+}
+/* Deflate entries like the original DWF package (stored entries would
+   inflate the file by half again). Falls back to stored if unavailable. */
+async function zipPackage(entries,baseOffset){
+  if(typeof CompressionStream!=='undefined'){
+    for(var i=0;i<entries.length;i++){
+      var en=entries[i];
+      if(en.data.length<1024)continue;
+      try{
+        var cs=new CompressionStream('deflate-raw');
+        var stream=new Blob([en.data]).stream().pipeThrough(cs);
+        var comp=new Uint8Array(await new Response(stream).arrayBuffer());
+        if(comp.length<en.data.length)en.compData=comp;
+      }catch(e){/* keep stored */}
+    }
+  }
+  return zipStore(entries,baseOffset);
 }
 
 /* ---- W2D (WHIP) parser: geometry subset used by AutoCAD DWF ---- */
@@ -555,7 +591,7 @@ async function parseDWF(arrayBuffer){
   var tagRe=/<ePlot:(?:GraphicResource|Resource|FontResource)\b[^>]*>/g,m;
   while((m=tagRe.exec(descriptor))){
     var t=m[0],tr=attr(t,'transform'),nums=tr?tr.trim().split(/\s+/).map(Number):null;
-    resources.push({role:attr(t,'role'),href:attr(t,'href'),
+    resources.push({role:attr(t,'role'),href:attr(t,'href'),objectId:attr(t,'objectId'),
       scaleX:nums?nums[0]:1,scaleY:nums?nums[5]:1,
       offX:nums&&nums.length>12?nums[12]:0,offY:nums&&nums.length>13?nums[13]:0});
   }
@@ -620,7 +656,8 @@ function unionCoverage(intervals,lo,hi){
 }
 /* Snap a boundary edge that is clearly off the wall line (copied from the
    area plan) onto the strong wall line beside it. Small offsets are left
-   alone so approved areas do not drift. */
+   alone so approved areas do not drift. Only a line covering at least 80%
+   of the edge counts, so a nearby inner face never pulls the boundary. */
 function snapEdgesToWalls(pts,maps){
   var out=pts.map(function(p){return{x:p.x,y:p.y};});
   pts.forEach(function(p,i){
@@ -756,13 +793,26 @@ function detectFloors(doc){
     return{x0:label.x-182,x1:label.x+182,y0:label.y-20,y1:label.y+300};
   }
   function inRegion(p,r){return p.x>=r.x0&&p.x<=r.x1&&p.y>=r.y0&&p.y<=r.y1;}
+  /* cleaned polygon + bbox + area, computed once per drawing polygon
+     (a sheet can carry tens of thousands; labels must not redo this) */
+  function polyInfo(poly){
+    if(!poly._info){
+      if(!poly._rawBbox)poly._rawBbox=bbox(poly.pts);
+      var pts=cleanPoly(poly.pts);
+      poly._info={pts:pts,bbox:bbox(pts),area:polyArea(pts)};
+    }
+    return poly._info;
+  }
   function candidates(r){
     var out=[];
     doc.polys.forEach(function(poly){
-      var pts=cleanPoly(poly.pts);if(pts.length<4)return;
-      var b=bbox(pts);
-      if(b.cx<r.x0||b.cx>r.x1||b.x0<r.x0-15||b.x1>r.x1+15||b.y0<r.y0-15||b.y1>r.y1+15)return;
-      var A=polyArea(pts),m2=A*scaleDenom*scaleDenom/1e6;
+      if(!poly._rawBbox)poly._rawBbox=bbox(poly.pts);
+      var rb=poly._rawBbox;
+      if(rb.cx<r.x0||rb.cx>r.x1||rb.x0<r.x0-15||rb.x1>r.x1+15||
+         rb.y0<r.y0-15||rb.y1>r.y1+15)return;
+      var info=polyInfo(poly),pts=info.pts,b=info.bbox;
+      if(pts.length<4)return;
+      var A=info.area,m2=A*scaleDenom*scaleDenom/1e6;
       if(m2<45||m2>900)return;
       if(b.w>200&&b.h>140&&b.w*b.h/A<1.06)return;      /* plot / frame rectangle */
       if(Math.min(b.w,b.h)<60&&Math.max(b.w,b.h)/Math.max(1,Math.min(b.w,b.h))>2)return; /* title strip */
@@ -863,6 +913,89 @@ function detectFloors(doc){
           bestVote={n:n,dx:dx,dy:dy};
       });
       var tdx=bestVote?bestVote.dx:dx0,tdy=bestVote?bestVote.dy:dy0;
+      /* Exact refinement: the rounded vote can land the boundary a couple
+         of paper mm off the architectural walls (same shape, wrong place —
+         points outside the outer wall face). Score exact point-to-endpoint
+         offsets by corners landing on wall endpoints plus boundary edges
+         lying on wall lines, and take the best-aligned offset. */
+      var exactEndpoints=[],seenExact={},endpointHash={},regionSegs=[];
+      function addExactEndpoint(x,y){
+        if(x<r.x0||x>r.x1||y<r.y0||y>r.y1)return;
+        var k=Math.round(x*50)+','+Math.round(y*50);
+        if(seenExact[k])return;seenExact[k]=1;
+        var e=[x,y];exactEndpoints.push(e);
+        var hk=Math.round(x*10)+','+Math.round(y*10);
+        (endpointHash[hk]=endpointHash[hk]||[]).push(e);
+      }
+      doc.segs.forEach(function(sg){
+        if(Math.max(sg[0],sg[2])<r.x0||Math.min(sg[0],sg[2])>r.x1||
+           Math.max(sg[1],sg[3])<r.y0||Math.min(sg[1],sg[3])>r.y1)return;
+        addExactEndpoint(sg[0],sg[1]);addExactEndpoint(sg[2],sg[3]);
+        var segCx=(sg[0]+sg[2])/2,segCy=(sg[1]+sg[3])/2;
+        if(segCx<candBb.x0+tdx-12||segCx>candBb.x1+tdx+12||
+           segCy<candBb.y0+tdy-12||segCy>candBb.y1+tdy+12)return;
+        var segLen=Math.hypot(sg[2]-sg[0],sg[3]-sg[1]);
+        if(segLen>=6)
+          regionSegs.push({x0:sg[0],y0:sg[1],x1:sg[2],y1:sg[3],
+            ux:(sg[2]-sg[0])/segLen,uy:(sg[3]-sg[1])/segLen});
+      });
+      function cornerMatches(dx,dy){
+        var n=0;
+        areaCand.pts.forEach(function(p){
+          var x=p.x+dx,y=p.y+dy,found=false;
+          for(var i=-1;i<=1&&!found;i++)for(var j=-1;j<=1&&!found;j++){
+            var bucket=endpointHash[(Math.round(x*10)+i)+','+(Math.round(y*10)+j)]||[];
+            for(var q=0;q<bucket.length;q++)
+              if(Math.hypot(bucket[q][0]-x,bucket[q][1]-y)<=0.12){found=true;break;}
+          }
+          if(found)n++;
+        });
+        return n;
+      }
+      function edgeCover(dx,dy){
+        var total=0,ptsT=areaCand.pts;
+        for(var i=0;i<ptsT.length;i++){
+          var a={x:ptsT[i].x+dx,y:ptsT[i].y+dy},
+              b={x:ptsT[(i+1)%ptsT.length].x+dx,y:ptsT[(i+1)%ptsT.length].y+dy};
+          var L=Math.hypot(b.x-a.x,b.y-a.y);if(L<4)continue;
+          var ux=(b.x-a.x)/L,uy=(b.y-a.y)/L,intervals=[];
+          regionSegs.forEach(function(sg){
+            if(Math.abs(ux*sg.uy-uy*sg.ux)>0.02)return;
+            if(Math.abs((sg.x0-a.x)*(-uy)+(sg.y0-a.y)*ux)>0.09)return;
+            var t0=(sg.x0-a.x)*ux+(sg.y0-a.y)*uy,t1=(sg.x1-a.x)*ux+(sg.y1-a.y)*uy;
+            intervals.push([Math.min(t0,t1),Math.max(t0,t1)]);
+          });
+          total+=unionCoverage(intervals,0,L);
+        }
+        return total;
+      }
+      var offsetCands={},candList=[];
+      areaCand.pts.forEach(function(p){
+        exactEndpoints.forEach(function(e){
+          var dx=e[0]-p.x,dy=e[1]-p.y;
+          if(Math.abs(dx-tdx)>4||Math.abs(dy-tdy)>4)return;
+          if(candBb.x0+dx<r.x0-8||candBb.x1+dx>r.x1+8||
+             candBb.y0+dy<r.y0-8||candBb.y1+dy>r.y1+8)return;
+          var k=Math.round(dx*50)+','+Math.round(dy*50);
+          if(offsetCands[k])return;offsetCands[k]=1;
+          candList.push({dx:dx,dy:dy,matches:cornerMatches(dx,dy)});
+        });
+      });
+      candList.sort(function(a,b){
+        return b.matches-a.matches||
+          Math.hypot(a.dx-tdx,a.dy-tdy)-Math.hypot(b.dx-tdx,b.dy-tdy);});
+      candList=candList.slice(0,12);
+      candList.push({dx:tdx,dy:tdy,matches:cornerMatches(tdx,tdy)});
+      var bestAligned=null;
+      candList.forEach(function(c){
+        var score=c.matches*40+edgeCover(c.dx,c.dy)-Math.hypot(c.dx-tdx,c.dy-tdy)*2;
+        if(!bestAligned||score>bestAligned.score)bestAligned={dx:c.dx,dy:c.dy,score:score};
+      });
+      /* only a clearly misaligned vote is moved; sub-0.3 mm refinements
+         are left to the vertex snap on the architectural walls below */
+      if(bestAligned&&Math.hypot(bestAligned.dx-tdx,bestAligned.dy-tdy)>0.3){
+        tdx=bestAligned.dx;tdy=bestAligned.dy;
+      }
       pts=areaCand.pts.map(function(p){return{x:p.x+tdx,y:p.y+tdy};});
       source='boundary traced on the architectural floor plan';
     }
@@ -1057,68 +1190,165 @@ function detectFloors(doc){
       if(voidCut.changed){pts=voidCut.pts;source+='; empty area under the W.C. at the stairs excluded';}
     }
     pts=cleanPoly(pts);
-    /* lift inner void */
+    /* Lift inner void — counted once only, on the ground floor. On every
+       other architectural floor the void (inner faces of columns and walls)
+       is excluded directly from that floor's Dimension polygon at export,
+       so its exact wall lines matter: candidate sides are the drawing's own
+       segment coordinates, never rounded to a grid. */
     var lift=null;
     if(key!=='GROUND'){
       var liftText=doc.texts.filter(function(t){return inRegion(t,r)&&/\b(LIFT|ELEVATOR)\b/i.test(t.text);})[0];
       if(liftText){
+        var mmPerM=1000/Math.max(1,scaleDenom);      /* paper mm per metre */
+        var sideMin=0.8*mmPerM,sideMax=3.0*mmPerM;  /* lift shaft side range */
+        var targetArea=3.6*mmPerM*mmPerM;           /* typical shaft ≈3.6 m² */
         var bestRect=null;
         doc.polys.forEach(function(poly){
-          var p2=cleanPoly(poly.pts);if(p2.length<4||p2.length>6)return;
-          var b=bbox(p2);
-          if(b.w<7||b.w>28||b.h<7||b.h>28)return;
-          if(!inRegion({x:b.cx,y:b.cy},r))return;
+          if(!poly._rawBbox)poly._rawBbox=bbox(poly.pts);
+          var rb=poly._rawBbox;
+          if(rb.w<sideMin*0.85||rb.w>sideMax||rb.h<sideMin*0.85||rb.h>sideMax)return;
+          if(Math.abs(rb.cx-liftText.x)>55||Math.abs(rb.cy-liftText.y)>55)return;
+          var info=polyInfo(poly),p2=info.pts,b=info.bbox;
+          if(p2.length<4||p2.length>6)return;
+          if(!inRegion({x:b.cx,y:b.cy},r)||!pointInPoly({x:b.cx,y:b.cy},pts))return;
           var d=Math.hypot(b.cx-liftText.x,b.cy-liftText.y);
           if(d>55)return;
-          var rectness=b.w*b.h/Math.max(1,polyArea(p2));
+          var rectness=b.w*b.h/Math.max(1,info.area);
           if(rectness>1.25)return;
-          var score=d+Math.abs(b.w*b.h-360)/12;
+          var score=d+Math.abs(b.w*b.h-targetArea)/(targetArea/30);
           if(!bestRect||score<bestRect.score)bestRect={score:score,b:b};
         });
-        /* shaft inner void may be drawn as separate wall lines, not one polyline */
-        var xsL={},ysL={},localSegs=doc.segs.filter(function(sg){
+        /* Shaft inner void may be drawn as separate wall lines, not one
+           polyline, and one side may be broken by hatching/doors. Candidate
+           sides therefore come from long wall lines AND from the endpoints
+           of the perpendicular lines (the corners of the void). */
+        var localSegs=doc.segs.filter(function(sg){
           return Math.abs(sg[0]-liftText.x)<70&&Math.abs(sg[1]-liftText.y)<70;});
+        var vByCoord={},hByCoord={},vEnds={},hEnds={};
+        function endKey(x,y){return Math.round(x*20)+','+Math.round(y*20);}
         localSegs.forEach(function(sg){
-          if(Math.abs(sg[0]-liftText.x)>65||Math.abs(sg[1]-liftText.y)>65)return;
-          if(Math.abs(sg[0]-sg[2])<0.6&&Math.abs(sg[1]-sg[3])>=11)xsL[Math.round(sg[0]*2)/2]=1;
-          if(Math.abs(sg[1]-sg[3])<0.6&&Math.abs(sg[0]-sg[2])>=11)ysL[Math.round(sg[1]*2)/2]=1;
-        });
-        var vMap={},hMap={};
-        localSegs.forEach(function(sg){
-          if(Math.abs(sg[0]-sg[2])<0.8){
-            var k=Math.round(sg[0]*2)/2;(vMap[k]=vMap[k]||[]).push(sg);
+          if(Math.abs(sg[0]-sg[2])<0.8&&Math.abs(sg[1]-sg[3])>=2){
+            var kv=Math.round(sg[0]*10)/10;
+            (vByCoord[kv]=vByCoord[kv]||[]).push([Math.min(sg[1],sg[3]),Math.max(sg[1],sg[3])]);
+            vEnds[endKey(sg[0],sg[1])]=1;vEnds[endKey(sg[2],sg[3])]=1;
           }
-          if(Math.abs(sg[1]-sg[3])<0.8){
-            var k2=Math.round(sg[1]*2)/2;(hMap[k2]=hMap[k2]||[]).push(sg);
+          if(Math.abs(sg[1]-sg[3])<0.8&&Math.abs(sg[0]-sg[2])>=2){
+            var kh=Math.round(sg[1]*10)/10;
+            (hByCoord[kh]=hByCoord[kh]||[]).push([Math.min(sg[0],sg[2]),Math.max(sg[0],sg[2])]);
+            hEnds[endKey(sg[0],sg[1])]=1;hEnds[endKey(sg[2],sg[3])]=1;
           }
         });
-        function sideCover(vertical,coord,lo,hi){
-          var cov=0,map=vertical?vMap:hMap;
-          [coord-0.5,coord,coord+0.5].forEach(function(k){
-            (map[k]||[]).forEach(function(sg){
-              var a,b;
-              if(vertical){a=Math.max(lo,Math.min(sg[1],sg[3]));b=Math.min(hi,Math.max(sg[1],sg[3]));}
-              else{a=Math.max(lo,Math.min(sg[0],sg[2]));b=Math.min(hi,Math.max(sg[0],sg[2]));}
-              if(b>a)cov+=b-a;
+        [vByCoord,hByCoord].forEach(function(byCoord){
+          Object.keys(byCoord).forEach(function(k){
+            var iv=byCoord[k].sort(function(a,b){return a[0]-b[0];}),merged=[];
+            iv.forEach(function(a){
+              if(merged.length&&a[0]<=merged[merged.length-1][1]+0.01)
+                merged[merged.length-1][1]=Math.max(merged[merged.length-1][1],a[1]);
+              else merged.push([a[0],a[1]]);
             });
+            byCoord[k]=merged;
           });
+        });
+        function candidateCoords(vertical){
+          var vals=[],near=vertical?liftText.x:liftText.y;
+          localSegs.forEach(function(sg){
+            if(vertical){
+              if(Math.abs(sg[0]-sg[2])<0.6&&Math.abs(sg[1]-sg[3])>=sideMin)vals.push(sg[0]);
+              if(Math.abs(sg[1]-sg[3])<0.6&&Math.abs(sg[0]-sg[2])>=sideMin)vals.push(sg[0],sg[2]);
+            }else{
+              if(Math.abs(sg[1]-sg[3])<0.6&&Math.abs(sg[0]-sg[2])>=sideMin)vals.push(sg[1]);
+              if(Math.abs(sg[0]-sg[2])<0.6&&Math.abs(sg[1]-sg[3])>=sideMin)vals.push(sg[1],sg[3]);
+            }
+          });
+          vals=vals.filter(function(v){return Math.abs(v-near)<=30;});
+          vals.sort(function(a,b){return a-b;});
+          return vals.filter(function(v,i){return i===0||v-vals[i-1]>0.01;});
+        }
+        /* merged wall-line intervals beside each candidate side, so side
+           coverage is a short scan instead of a sort per rectangle */
+        function mergedIntervals(vertical,coord){
+          var byCoord=vertical?vByCoord:hByCoord,intervals=[];
+          for(var off=-0.3;off<=0.301;off+=0.1){
+            var bucket=byCoord[Math.round((coord+off)*10)/10];
+            if(bucket)intervals=intervals.concat(bucket);
+          }
+          intervals.sort(function(a,b){return a[0]-b[0];});
+          var merged=[];
+          intervals.forEach(function(a){
+            if(merged.length&&a[0]<=merged[merged.length-1][1]+0.01)
+              merged[merged.length-1][1]=Math.max(merged[merged.length-1][1],a[1]);
+            else merged.push([a[0],a[1]]);
+          });
+          return merged;
+        }
+        function coverFrom(intervals,lo,hi){
+          var cov=0;
+          for(var i=0;i<intervals.length;i++){
+            var a=Math.max(lo,intervals[i][0]),b=Math.min(hi,intervals[i][1]);
+            if(b>a)cov+=b-a;
+          }
           return cov/(hi-lo);
         }
-        var xsArr=Object.keys(xsL).map(Number),ysArr=Object.keys(ysL).map(Number);
-        xsArr.forEach(function(x0){xsArr.forEach(function(x1){
-          if(x1-x0<8||x1-x0>30)return;
-          ysArr.forEach(function(y0){ysArr.forEach(function(y1){
-            if(y1-y0<8||y1-y0>30)return;
-            var cx=(x0+x1)/2,cy=(y0+y1)/2;
-            var d=Math.hypot(cx-liftText.x,cy-liftText.y);
-            if(d>55)return;
-            if(sideCover(true,x0,y0,y1)<0.75||sideCover(true,x1,y0,y1)<0.75||
-               sideCover(false,y0,x0,x1)<0.75||sideCover(false,y1,x0,x1)<0.75)return;
-            var score=d*0.4+Math.abs((x1-x0)*(y1-y0)-360)/4+Math.abs(Math.log((x1-x0)/(y1-y0)))*22;
-            if(!bestRect||score<bestRect.score)
-              bestRect={score:score,b:{x0:x0,y0:y0,x1:x1,y1:y1}};
-          });});
-        });});
+        function cornerHits(x0,y0,x1,y1){
+          var hits=0;
+          [[x0,y0],[x1,y0],[x1,y1],[x0,y1]].forEach(function(c){
+            var v=false,h=false;
+            for(var dx=-1;dx<=1;dx++)for(var dy=-1;dy<=1;dy++){
+              var k=Math.round(c[0]*20+dx)+','+Math.round(c[1]*20+dy);
+              if(vEnds[k])v=true;
+              if(hEnds[k])h=true;
+            }
+            if(v&&h)hits++;
+          });
+          return hits;
+        }
+        var xsArr=candidateCoords(true),ysArr=candidateCoords(false);
+        function pairsOf(vals,near){
+          var pairs=[];
+          for(var i=0;i<vals.length;i++)for(var j=i+1;j<vals.length;j++){
+            var w=vals[j]-vals[i];
+            if(w<sideMin||w>sideMax)continue;
+            if(Math.abs((vals[i]+vals[j])/2-near)>36)continue;
+            pairs.push([vals[i],vals[j],i,j]);
+          }
+          return pairs;
+        }
+        var xPairs=pairsOf(xsArr,liftText.x),yPairs=pairsOf(ysArr,liftText.y);
+        var vIntervals=xsArr.map(function(x){return mergedIntervals(true,x);});
+        var hIntervals=ysArr.map(function(y){return mergedIntervals(false,y);});
+        var vCover=xsArr.map(function(x,xi){
+          return yPairs.map(function(yp){return coverFrom(vIntervals[xi],yp[0],yp[1]);});});
+        var hCover=ysArr.map(function(y,yi){
+          return xPairs.map(function(xp){return coverFrom(hIntervals[yi],xp[0],xp[1]);});});
+        function searchLift(requireContain){
+          var found=false;
+          for(var xi=0;xi<xPairs.length;xi++){
+            var xp=xPairs[xi],x0=xp[0],x1=xp[1];
+            if(requireContain&&!(x0<liftText.x&&liftText.x<x1))continue;
+            for(var yi=0;yi<yPairs.length;yi++){
+              var yp=yPairs[yi],y0=yp[0],y1=yp[1];
+              if(requireContain&&!(y0<liftText.y&&liftText.y<y1))continue;
+              var area=(x1-x0)*(y1-y0);
+              if(area<targetArea*0.45||area>targetArea*2.2)continue;
+              var cx=(x0+x1)/2,cy=(y0+y1)/2;
+              var d=Math.hypot(cx-liftText.x,cy-liftText.y);
+              if(d>55||!pointInPoly({x:cx,y:cy},pts))continue;
+              var covers=[vCover[xp[2]][yi],vCover[xp[3]][yi],
+                          hCover[yp[2]][xi],hCover[yp[3]][xi]];
+              var coverAvg=(covers[0]+covers[1]+covers[2]+covers[3])/4;
+              if(Math.min.apply(null,covers)<0.5||coverAvg<0.75)continue;
+              found=true;
+              var score=d*0.4+Math.abs(area-targetArea)/(targetArea/90)+
+                Math.abs(Math.log((x1-x0)/(y1-y0)))*22-coverAvg*8-cornerHits(x0,y0,x1,y1)*6;
+              if(!bestRect||score<bestRect.score)
+                bestRect={score:score,b:{x0:x0,y0:y0,x1:x1,y1:y1}};
+            }
+          }
+          return found;
+        }
+        /* the LIFT label normally sits inside the shaft; only if no void
+           contains it do we search the wider neighbourhood */
+        if(!searchLift(true))searchLift(false);
         if(bestRect)lift={x0:bestRect.b.x0,y0:bestRect.b.y0,x1:bestRect.b.x1,y1:bestRect.b.y1,on:true};
         else warnings.push(floorTitle(key)+': lift void not found automatically — check the deduction.');
       }
@@ -1137,7 +1367,157 @@ function floorAreas(floor,scaleDenom){
   return{gross:gross,lift:lift,net:gross-lift};
 }
 
-/* ---- export ---- */
+/* ---- export: ONLY editable Dimension markups, nothing fixed ----
+   Proven structure (v10, opened and edited in Autodesk Design Review;
+   cloned from a Dimension the engineer drew and saved himself):
+   - The main graphics stream is NOT touched: no fixed yellow fill, no
+     outline, no "Area = X m2" label drawn into the drawing. Moving or
+     deleting the Dimension removes the area completely. (An overlay from
+     an older export of this tool is stripped if the file is re-uploaded.)
+   - Each architectural floor gets ONE Dimension markup:
+       markup private XML: <Area2D> (never <Dimension>), type Guid
+         {4CC35502-D569-4670-BA14-933CD45FDDF1}, Points in paper inches =
+         polygon vertices, first vertex repeated, label anchor last;
+         Cloud="-1" Rotation="0." IsMarkup="true" MarkupVersion="4.1.0.0"
+         plus the exact 16 FormatProperty entries ADR writes (yellow
+         50% fill, no border, red text). No lock/editable fields at all —
+         unlocked/editable/deletable is the ABSENCE of any lock property.
+       object definition: <Instance> newest first, IDs descending from
+         2147483641, _MarkupType="Dimension",
+         _DisplayType="Area Measurement" (never "Dimension"),
+         Name/Label "Dimension:~ N sq units" (no space after the colon).
+       markup W2D stream: (Node <id> 'AC_AREA_<FLOOR>') yellow 50% fill
+         polygon (exact point count, no border) + red "~ N sq units"
+         text, appended after the original compressed block — balanced
+         braces, never an extra '}'.
+   - Lift: counted once only on the ground floor. On first/second (and any
+     other non-ground floor) the lift void is excluded DIRECTLY from that
+     floor's Dimension polygon (a zero-width slit from the boundary to the
+     lift corner, around the void, and back), so the Dimension's own
+     sq units are already net. No separate lift Dimension.
+   - sq units = paper area in in² × 2540² = paper mm² × 10000.
+     At scale 1/100, sq units / 1,000,000 = m².
+   - MarkupPrivate root is upgraded exactly as ADR 14 writes it
+     (Version 14.0.0.177 / CompatibleVersion 4.1.0.0), existing stamps gain
+     MarkupVersion="2.0.0.0", descriptor size attributes are refreshed,
+     and the (DWF V06.20) prefix + ZIP offsets including it are kept. */
+function signedArea(pts){
+  var s=0;
+  for(var i=0;i<pts.length;i++){var p=pts[i],q=pts[(i+1)%pts.length];s+=p.x*q.y-q.x*p.y;}
+  return s/2;
+}
+function liftRectOf(floor){
+  if(!floor.lift||!floor.lift.on)return null;
+  var L=floor.lift;
+  var rect={x0:Math.min(L.x0,L.x1),y0:Math.min(L.y0,L.y1),
+            x1:Math.max(L.x0,L.x1),y1:Math.max(L.y0,L.y1)};
+  return (rect.x1-rect.x0>0.5&&rect.y1-rect.y0>0.5)?rect:null;
+}
+function segCross(a,b,c,d){
+  function cr(o,p,q){return (p.x-o.x)*(q.y-o.y)-(p.y-o.y)*(q.x-o.x);}
+  var d1=cr(c,d,a),d2=cr(c,d,b),d3=cr(a,b,c),d4=cr(a,b,d);
+  return ((d1>0)!==(d2>0))&&((d3>0)!==(d4>0))&&
+    Math.abs(d1)>1e-9&&Math.abs(d2)>1e-9&&Math.abs(d3)>1e-9&&Math.abs(d4)>1e-9;
+}
+/* The Dimension polygon for a floor: the boundary itself, with the lift
+   void cut out of the same ring on non-ground floors. */
+function dimensionPolygon(floor){
+  var pts=[];
+  floor.pts.forEach(function(p){
+    if(!pts.length||dist(p,pts[pts.length-1])>0.01)pts.push({x:p.x,y:p.y});
+  });
+  if(pts.length>1&&dist(pts[0],pts[pts.length-1])<=0.01)pts.pop();
+  var lift=liftRectOf(floor);
+  if(!lift||pts.length<3)return pts;
+  var corners=[{x:lift.x0,y:lift.y0},{x:lift.x1,y:lift.y0},
+               {x:lift.x1,y:lift.y1},{x:lift.x0,y:lift.y1}];
+  var centre={x:(lift.x0+lift.x1)/2,y:(lift.y0+lift.y1)/2};
+  if(!pointInPoly(centre,pts))return pts; /* lift dragged outside: leave ring */
+  var orient=signedArea(pts)>=0?1:-1;
+  var best=null;
+  corners.forEach(function(corner,ci){
+    for(var i=0;i<pts.length;i++){
+      var a=pts[i],b=pts[(i+1)%pts.length];
+      var abx=b.x-a.x,aby=b.y-a.y,L2=abx*abx+aby*aby;
+      var t=L2?clamp(((corner.x-a.x)*abx+(corner.y-a.y)*aby)/L2,0,1):0;
+      var anchor={x:a.x+abx*t,y:a.y+aby*t};
+      var len=dist(anchor,corner);
+      if(len<0.5)continue;
+      var mid={x:(anchor.x+corner.x)/2,y:(anchor.y+corner.y)/2};
+      if(!pointInPoly(mid,pts))continue;
+      var crosses=false;
+      for(var j=0;j<pts.length&&!crosses;j++){
+        if(j===i)continue;
+        if(segCross(anchor,corner,pts[j],pts[(j+1)%pts.length]))crosses=true;
+      }
+      if(crosses)continue;
+      var throughLift=false;
+      [0.25,0.5,0.75].forEach(function(tt){
+        var x=anchor.x+(corner.x-anchor.x)*tt,y=anchor.y+(corner.y-anchor.y)*tt;
+        if(x>lift.x0+0.01&&x<lift.x1-0.01&&y>lift.y0+0.01&&y<lift.y1-0.01)throughLift=true;
+      });
+      if(throughLift)continue;
+      var axisAligned=Math.abs(anchor.x-corner.x)<0.01||Math.abs(anchor.y-corner.y)<0.01;
+      var score=len*(axisAligned?0.6:1);
+      if(!best||score<best.score)best={score:score,edge:i,anchor:anchor,corner:ci};
+    }
+  });
+  if(!best)return pts;
+  var out=[];
+  for(var i=0;i<pts.length;i++){
+    out.push(pts[i]);
+    if(i===best.edge){
+      if(dist(best.anchor,pts[i])>0.01&&dist(best.anchor,pts[(i+1)%pts.length])>0.01)
+        out.push(best.anchor);
+      else if(dist(best.anchor,pts[i])<=0.01)best.anchor=pts[i];
+      else best.anchor=pts[(i+1)%pts.length];
+      /* detour: slit to the lift corner, around the void against the
+         boundary orientation (so its area subtracts), and back */
+      var step=-orient;
+      for(var k=0;k<4;k++)out.push(corners[(best.corner+step*k+8)%4]);
+      out.push(corners[best.corner]);
+      out.push(best.anchor);
+    }
+  }
+  return out;
+}
+/* Label anchor inside the floor, clear of the lift void: the roomiest
+   interior point, shifted left so the Dimension text sits inside. */
+function labelAnchor(pts,lift){
+  var bb=bbox(pts),best=null;
+  var step=Math.max(1.5,Math.min(bb.w,bb.h)/55);
+  function clearance(p){
+    var d=1e18;
+    for(var i=0;i<pts.length;i++){
+      var a=pts[i],b=pts[(i+1)%pts.length];
+      var abx=b.x-a.x,aby=b.y-a.y,L2=abx*abx+aby*aby;
+      var t=L2?clamp(((p.x-a.x)*abx+(p.y-a.y)*aby)/L2,0,1):0;
+      d=Math.min(d,Math.hypot(p.x-(a.x+abx*t),p.y-(a.y+aby*t)));
+    }
+    if(lift){
+      var dx=Math.max(lift.x0-p.x,0,p.x-lift.x1),dy=Math.max(lift.y0-p.y,0,p.y-lift.y1);
+      d=Math.min(d,Math.hypot(dx,dy));
+    }
+    return d;
+  }
+  for(var x=bb.x0+step;x<bb.x1;x+=step)
+    for(var y=bb.y0+step;y<bb.y1;y+=step){
+      var p={x:x,y:y};
+      if(!pointInPoly(p,pts))continue;
+      if(lift&&x>lift.x0-2&&x<lift.x1+2&&y>lift.y0-2&&y<lift.y1+2)continue;
+      var c=clearance(p);
+      if(!best||c>best.c)best={x:x,y:y,c:c};
+    }
+  if(!best)return{x:bb.cx,y:bb.cy};
+  var offsets=[[-45,-2],[-32,-2],[-18,-2],[0,-2],[-45,4],[-18,4],[0,4]];
+  for(var i=0;i<offsets.length;i++){
+    var a={x:best.x+offsets[i][0],y:best.y+offsets[i][1]};
+    if(pointInPoly(a,pts)&&
+       !(lift&&a.x>lift.x0-1&&a.x<lift.x1+1&&a.y>lift.y0-1&&a.y<lift.y1+1)&&
+       clearance(a)>2.5)return a;
+  }
+  return{x:best.x,y:best.y};
+}
 function insertBeforeEnd(bytes,text){
   var enc=new TextEncoder(),ins=enc.encode(text);
   var marker=enc.encode('(EndOfDWF)'),idx=-1;
@@ -1150,142 +1530,265 @@ function insertBeforeEnd(bytes,text){
   out.set(bytes.subarray(0,idx),0);out.set(ins,idx);out.set(bytes.subarray(idx),idx+ins.length);
   return out;
 }
-function buildDWF(doc,floors,scaleDenom){
+/* Remove this tool's earlier fixed overlay / Dimension nodes from a W2D
+   stream (ASCII appendages only; ADR-compressed content is untouched). */
+function bytesToLatin1(bytes){
+  var s='';
+  for(var i=0;i<bytes.length;i+=32768)
+    s+=String.fromCharCode.apply(null,bytes.subarray(i,i+32768));
+  return s;
+}
+function stripStreamAppendage(bytes,pattern){
+  /* true latin1 byte<->char mapping: TextDecoder('iso-8859-1') is really
+     windows-1252 and would corrupt bytes 0x80-0x9F in the drawing stream */
+  var text=bytesToLatin1(bytes);
+  var stripped=text.replace(pattern,'');
+  if(stripped===text)return{data:bytes,changed:false};
+  var out=new Uint8Array(stripped.length);
+  for(var i=0;i<stripped.length;i++)out[i]=stripped.charCodeAt(i)&0xFF;
+  return{data:out,changed:true};
+}
+var AREA2D_FORMAT=
+  '<FormatProperties Guid="{A10D0A88-7D86-45B3-B4D8-B92AB957C933}">'+
+  '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50001" Name="FONT" Enabled="true" StrValue="Arial" ModifierType="0" ModifierUIntVal="0"/>'+
+  '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50002" Name="FONTSIZE" Enabled="true" IntValue="10" ModifierType="0" ModifierUIntVal="0"/>'+
+  '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50003" Name="BOLD" Enabled="true" BoolValue="false" ModifierType="0" ModifierUIntVal="0"/>'+
+  '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50004" Name="ITALICS" Enabled="true" BoolValue="false" ModifierType="0" ModifierUIntVal="0"/>'+
+  '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50005" Name="UNDERLINE" Enabled="true" BoolValue="false" ModifierType="0" ModifierUIntVal="0"/>'+
+  '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50006" Name="TEXTALIGNMENT" Enabled="true" IntValue="0" ModifierType="0" ModifierUIntVal="0"/>'+
+  '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50007" Name="TEXTCOLOR" Enabled="true" UIntValue="-16776961" ModifierType="0" ModifierUIntVal="0"/>'+
+  '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50008" Name="LINECOLOR" Enabled="false" UIntValue="-16776961" ModifierType="0" ModifierUIntVal="0"/>'+
+  '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50009" Name="FILLCOLOR" Enabled="true" UIntValue="-65409" ModifierType="0" ModifierUIntVal="0"/>'+
+  '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50010" Name="LINEWEIGHT" Enabled="false" DblValue="0.25" ModifierType="0" ModifierUIntVal="0"/>'+
+  '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50011" Name="LINEPATTERN" Enabled="false" IntValue="0" ModifierType="0" ModifierUIntVal="0"/>'+
+  '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50012" Name="ARROW_START" Enabled="false" IntValue="0" ModifierType="0" ModifierUIntVal="0"/>'+
+  '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50013" Name="NOFILL" Enabled="false" BoolValue="false" ModifierType="0" ModifierUIntVal="0"/>'+
+  '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50014" Name="NOBORDER" Enabled="false" BoolValue="true" ModifierType="0" ModifierUIntVal="0"/>'+
+  '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50015" Name="NOTRANSPARENCY" Enabled="true" BoolValue="true" ModifierType="0" ModifierUIntVal="0"/>'+
+  '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50016" Name="ARROW_END" Enabled="false" IntValue="0" ModifierType="0" ModifierUIntVal="0"/>'+
+  '</FormatProperties>';
+async function buildDWF(doc,floors,scaleDenom){
   var enc=new TextEncoder(),dec=new TextDecoder('utf-8');
   var included=floors.filter(function(f){return f.include&&f.pts.length>=3;});
   if(!included.length)throw new Error('No floor boundary to save.');
-  var tr=doc.transform;
   var hasMarkup=!!(doc.markupEntry&&doc.objectDefEntry&&doc.markupPrivateEntry);
-  var markupScale=doc.markupRes?doc.markupRes.scaleX:1e-5;
-  /* The area MUST be a Dimension in the exported DWF, saved unlocked and
-     editable (Locked=false, Editable=true) so clicking it in Design Review
-     opens its polyline points. The yellow fill/outline live inside the
-     Dimension markup itself — nothing yellow is drawn in the main graphics
-     stream over it, because a drawn overlay blocks the click. The only
-     thing drawn in the main stream is the label "Area = X m2" (no floor
-     name, no other details), on the architectural floor plans only. The
-     white lift cutout is visual only, inside the same Dimension node; there
-     is no separate lift Dimension. */
-  var usedNodeIds={};
-  if(doc.objectDefEntry){
-    var existingObj=dec.decode(doc.objectDefEntry.data),idMatch;
-    var idRe=/__Markup_Instance_Id__(\d+)|nodes="(\d+)"/g;
-    while((idMatch=idRe.exec(existingObj)))usedNodeIds[idMatch[1]||idMatch[2]]=1;
+  if(!hasMarkup)
+    throw new Error('This DWF has no markup section, so the area cannot be saved as an '+
+      'editable Dimension. Open it in Autodesk Design Review, save it once, then upload '+
+      'the saved file here. Nothing was drawn into the drawing instead.');
+  var markupScale=doc.markupRes&&doc.markupRes.scaleX?doc.markupRes.scaleX:1e-5;
+  function markPt(p){return Math.round(p.x/markupScale)+','+Math.round(p.y/markupScale);}
+  function fmtInch(mm){return String(parseFloat((mm/25.4).toPrecision(9)));}
+
+  /* --- strip earlier exports of this tool / sample Dimensions on the
+         architectural floors, so re-uploading never duplicates --- */
+  var mainStrip=stripStreamAppendage(doc.mainEntry.data,
+    /\(Layer \d+ 'AC_BOUNDARY_[^']*'\)\n(?:[^\n]*\n)*?(?=\(Layer \d+ 'AC_BOUNDARY_|\(EndOfDWF\))/g);
+  var markupStrip=stripStreamAppendage(doc.markupEntry.data,
+    /\(Node \d+ 'AC_AREA_[^']*'\)\n(?:[^\n]*\n)*?(?=\(Node \d+ 'AC_AREA_|\(EndOfDWF\))/g);
+  var priv=dec.decode(doc.markupPrivateEntry.data);
+  var obj=dec.decode(doc.objectDefEntry.data);
+  var floorBoxes=floors.map(function(f){
+    return f.region||bbox(f.pts);});
+  function onArchFloor(pointsAttr){
+    var nums=pointsAttr.trim().split(/\s+/).map(Number),xs=[],ys=[];
+    for(var i=0;i+1<nums.length;i+=2){xs.push(nums[i]*25.4);ys.push(nums[i+1]*25.4);}
+    if(!xs.length)return false;
+    var cx=(Math.min.apply(null,xs)+Math.max.apply(null,xs))/2,
+        cy=(Math.min.apply(null,ys)+Math.max.apply(null,ys))/2;
+    return floorBoxes.some(function(r){
+      return cx>=r.x0-10&&cx<=r.x1+10&&cy>=r.y0-10&&cy<=r.y1+10;});
   }
-  var nextNodeId=2147483640;
+  var removedIds=[];
+  priv=priv.replace(/<Area2D\b[^>]*>[\s\S]*?<\/Area2D>|<Area2D\b[^>]*\/>/g,function(m){
+    var idM=m.match(/EPlotInstanceID="__Markup_Instance_Id__(\d+)"/);
+    var ptsM=m.match(/Points="([^"]*)"/);
+    if(idM&&ptsM&&onArchFloor(ptsM[1])){removedIds.push(idM[1]);return '';}
+    return m;
+  });
+  /* legacy invented <Dimension> elements from older exports of this tool */
+  priv=priv.replace(/<Dimension\b[^>]*>[\s\S]*?<\/Dimension>/g,function(m){
+    var idM=m.match(/EPlotInstanceID="__Markup_Instance_Id__(\d+)"/);
+    if(idM)removedIds.push(idM[1]);
+    return '';
+  });
+  removedIds.forEach(function(id){
+    obj=obj.replace(new RegExp(
+      '<Instance id="__Markup_Instance_Id__'+id+'"[^>]*>[\\s\\S]*?</Instance>'),'');
+  });
+
+  /* --- ADR 14 serialization of the private markup root + stamps --- */
+  var markupW2dId=(doc.markupRes&&doc.markupRes.objectId)||'';
+  if(/<MarkupPrivate\b/.test(priv)){
+    priv=priv.replace(/<MarkupPrivate\b[^>]*>/,function(tag){
+      if(/Version="[^"]*"/.test(tag))tag=tag.replace(/Version="[^"]*"/,'Version="14.0.0.177"');
+      else tag=tag.replace('<MarkupPrivate','<MarkupPrivate Version="14.0.0.177"');
+      if(/CompatibleVersion="[^"]*"/.test(tag))
+        tag=tag.replace(/CompatibleVersion="[^"]*"/,'CompatibleVersion="4.1.0.0"');
+      else tag=tag.replace(/>$/,' CompatibleVersion="4.1.0.0">');
+      if(!/MarkupW2dId="[^"]+"/.test(tag)&&markupW2dId)
+        tag=tag.replace(/>$/,' MarkupW2dId="'+markupW2dId+'">');
+      return tag;
+    });
+  }else{
+    priv='<MarkupPrivate Version="14.0.0.177" CompatibleVersion="4.1.0.0"'+
+      (markupW2dId?' MarkupW2dId="'+markupW2dId+'"':'')+'></MarkupPrivate>';
+  }
+  priv=priv.replace(/<CustomStamp\b[^>]*>/g,function(tag){
+    if(/MarkupVersion=/.test(tag))return tag;
+    return /\/>$/.test(tag)?tag.replace(/\/>$/,' MarkupVersion="2.0.0.0"/>')
+                           :tag.replace(/>$/,' MarkupVersion="2.0.0.0">');
+  });
+
+  /* --- node IDs descending from 2147483641, skipping existing --- */
+  var usedNodeIds={},idMatch,idRe=/__Markup_Instance_Id__(\d+)|nodes="(\d+)"/g;
+  while((idMatch=idRe.exec(obj)))usedNodeIds[idMatch[1]||idMatch[2]]=1;
+  var nextNodeId=2147483641;
   function allocNodeId(){
     while(usedNodeIds[nextNodeId])nextNodeId--;
     usedNodeIds[nextNodeId]=1;
     return nextNodeId--;
   }
-  var inch2Paper='1.04180997741e-002';
-  if(doc.markupPrivateEntry){
-    var i2p=dec.decode(doc.markupPrivateEntry.data).match(/Inch2Paper="([^"]+)"/);
-    if(i2p)inch2Paper=i2p[1];
+  var usedPropIds={},propMatch,propRe=/<Properties id="([^"]+)"/g;
+  while((propMatch=propRe.exec(obj)))usedPropIds[propMatch[1]]=1;
+  function propsId(){
+    var alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-',s='';
+    do{s='';for(var i=0;i<22;i++)s+=alphabet[Math.floor(Math.random()*alphabet.length)];}
+    while(usedPropIds[s]);
+    usedPropIds[s]=1;
+    return s;
   }
-  var now=new Date().toISOString().slice(0,19)+'.000';
-  var historyDate=new Date();
+  var nowD=new Date();
   function pad2(n){return (n<10?'0':'')+n;}
-  var historyNote='[Engineer Mina Mousa  '+
-    pad2(historyDate.getDate())+'/'+pad2(historyDate.getMonth()+1)+'/'+historyDate.getFullYear()+
-    '  '+pad2(historyDate.getHours())+':'+pad2(historyDate.getMinutes())+':'+pad2(historyDate.getSeconds())+
-    '  ('+pad2(historyDate.getUTCHours())+':'+pad2(historyDate.getUTCMinutes())+':'+
-    pad2(historyDate.getUTCSeconds())+' GMT)]\nCreated.';
-  function markPt(p){return Math.round(p.x/markupScale)+','+Math.round(p.y/markupScale);}
-  var mainText='',markupText='',privateDims='',instances='';
-  included.forEach(function(f,i){
-    var areas=floorAreas(f,scaleDenom);
-    var label='Area = '+areas.net.toFixed(2)+' m2';
-    function mainPt(p){return Math.round((p.x-tr.offX)/tr.scaleX)+','+Math.round((p.y-tr.offY)/tr.scaleY);}
-    var bb=bbox(f.pts);
-    var liftRect=(f.lift&&f.lift.on)?
-      [{x:f.lift.x0,y:f.lift.y0},{x:f.lift.x1,y:f.lift.y0},
-       {x:f.lift.x1,y:f.lift.y1},{x:f.lift.x0,y:f.lift.y1}]:null;
-    if(!hasMarkup){
-      /* No markup section in this file, so no Dimension can be saved:
-         fall back to the drawn yellow area so the boundary is not lost. */
-      var id=9101+i;
-      mainText+="\n(Layer "+id+" 'AC_BOUNDARY_YELLOW')\n(Color 255,235,0,120)\nF\nP "+f.pts.length+' '+
-        f.pts.map(mainPt).join(' ')+'\n';
-      if(liftRect)
-        mainText+='(Color 255,255,255,255)\nP 4 '+liftRect.map(mainPt).join(' ')+'\n';
-      mainText+='(Color 255,180,0,255)(LineWeight 12)(LinePattern ----)\nf\nP '+(f.pts.length+1)+' '+
-        f.pts.concat([f.pts[0]]).map(mainPt).join(' ')+'\n';
-      if(liftRect)
-        mainText+='P 5 '+liftRect.concat([liftRect[0]]).map(mainPt).join(' ')+'\n';
-    }
-    mainText+="(Color 0,0,0,255)(Font (Name 'Arial') (Height 240))\n(Text "+
-      mainPt({x:bb.x0+4,y:bb.cy})+" '"+label+"')\n";
-    if(!hasMarkup)return;
+  var created=nowD.getFullYear()+'-'+pad2(nowD.getMonth()+1)+'-'+pad2(nowD.getDate())+
+    'T'+pad2(nowD.getHours())+':'+pad2(nowD.getMinutes())+':'+pad2(nowD.getSeconds())+'.000';
+  var months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  var h12=nowD.getHours()%12||12;
+  var history='[mnmousa  '+pad2(nowD.getDate())+'-'+months[nowD.getMonth()]+'-'+
+    String(nowD.getFullYear()).slice(2)+'  '+h12+':'+pad2(nowD.getMinutes())+':'+
+    pad2(nowD.getSeconds())+' '+(nowD.getHours()<12?'AM':'PM')+'  ('+
+    pad2(nowD.getUTCHours())+':'+pad2(nowD.getUTCMinutes())+':'+
+    pad2(nowD.getUTCSeconds())+' GMT)]&#x000D;&#x000A;Created.';
+
+  var markupText='',privateDims='',instances='',results=[];
+  included.forEach(function(f){
+    var dimPts=dimensionPolygon(f);
+    var netPaperMm2=polyArea(dimPts);
+    var netM2=netPaperMm2*scaleDenom*scaleDenom/1e6;
+    var label='Area = '+netM2.toFixed(2)+' m2';
+    var sqUnits=Math.round(netPaperMm2*10000);
+    var dimName='Dimension:~ '+sqUnits+' sq units';
+    var anchor=labelAnchor(f.pts,liftRectOf(f));
     var nodeId=allocNodeId();
-    var sqUnits=Math.round(areas.net*1000000);
-    markupText+='\n(Node '+nodeId+" 'AC_BOUNDARY_YELLOW')\n(Color 255,235,0,120)\nF\nP "+f.pts.length+' '+
-      f.pts.map(markPt).join(' ')+'\n';
-    if(liftRect)
-      markupText+='(Color 255,255,255,255)\nP 4 '+liftRect.map(markPt).join(' ')+'\n';
-    markupText+='(Color 255,180,0,255)(LineWeight 12)(LinePattern ----)\nf\nP '+(f.pts.length+1)+' '+
-      f.pts.concat([f.pts[0]]).map(markPt).join(' ')+'\n';
-    if(liftRect)
-      markupText+='P 5 '+liftRect.concat([liftRect[0]]).map(markPt).join(' ')+'\n';
-    var ptList=f.pts.map(function(p){
-      return '<Point X="'+p.x.toFixed(4)+'" Y="'+p.y.toFixed(4)+'"/>';}).join('');
-    privateDims+='<Dimension Guid="'+guid()+'" Name="'+xmlEsc(label)+
-      '" EPlotInstanceID="__Markup_Instance_Id__'+nodeId+'" IsMarkup="true" '+
-      'DimensionType="Area" MeasureType="Area" Closed="true" '+
-      'FillColor="255,235,0,120" LineColor="255,180,0,255" LineWeight="12" '+
-      'Area="'+sqUnits+'" Units="sq units" Points="'+
-      f.pts.map(function(p){return p.x.toFixed(4)+','+p.y.toFixed(4);}).join(' ')+
-      '" Locked="false" IsLocked="false" Editable="true" Cloud="-1" Rotation="0." '+
-      'OriginalRotation="0." Inch2Paper="'+inch2Paper+'" Scale="1.">'+
-      '<FormatProperties Guid="{A10D0A88-7D86-45B3-B4D8-B92AB957C933}"/>'+
-      '<Points>'+ptList+'</Points><ControlPoints>'+ptList+'</ControlPoints></Dimension>';
-    var view=bb.x0.toFixed(6)+' '+bb.y0.toFixed(6)+' '+bb.x1.toFixed(6)+' '+bb.y1.toFixed(6);
-    instances+='<Instance id="__Markup_Instance_Id__'+nodeId+'" object="__MarkupObject__" nodes="'+nodeId+'">'+
-      '<Properties id="acArea'+nodeId+'MarkupNodeId">'+
-      '<Property name="Created" value="'+now+'" type="timeInstant"/>'+
-      '<Property name="Modified" value="'+now+'" type="timeInstant"/>'+
-      '<Property name="Author" value="Engineer Mina Mousa" type="string"/>'+
-      '<Property name="Label" value="'+xmlEsc(label)+'" type="string"/>'+
-      '<Property name="Name" value="'+xmlEsc(label)+'" type="string"/>'+
+    markupText+="(Node "+nodeId+" 'AC_AREA_"+f.key+"')\n"+
+      '(Color 255,255,0,127)\nF\nP '+dimPts.length+' '+dimPts.map(markPt).join(' ')+'\n'+
+      'f\n(Color 255,0,0,255)(Font (Name \'MS Shell Dlg\') (Height 352777))\n'+
+      '(Text '+markPt(anchor)+" '~ "+sqUnits+" sq units')\n";
+    var pointsAttr=dimPts.concat([dimPts[0],anchor]).map(function(p){
+      return fmtInch(p.x)+' '+fmtInch(p.y);}).join(' ');
+    privateDims+='<Area2D Guid="{4CC35502-D569-4670-BA14-933CD45FDDF1}" Points="'+
+      pointsAttr+'" EPlotInstanceID="__Markup_Instance_Id__'+nodeId+
+      '" Cloud="-1" Rotation="0." IsMarkup="true" MarkupVersion="4.1.0.0">'+
+      AREA2D_FORMAT+'</Area2D>';
+    var view=(anchor.x-58).toFixed(6)+' '+(anchor.y-14).toFixed(6)+' '+
+             (anchor.x+73).toFixed(6)+' '+(anchor.y+59).toFixed(6);
+    instances+='<Instance id="__Markup_Instance_Id__'+nodeId+
+      '" object="__MarkupObject__" nodes="'+nodeId+'">'+
+      '<Properties id="'+propsId()+'">'+
+      '<Property name="Created" value="'+created+'" type="timeInstant"/>'+
+      '<Property name="Author" value="mnmousa" type="string"/>'+
       '<Property name="Status" value="&lt;None&gt;" type="string"/>'+
-      '<Property name="History" value="'+xmlEsc(historyNote).replace(/\n/g,'&#10;')+'" type="string"/>'+
+      '<Property name="History" value="'+history+'" type="string"/>'+
+      '<Property name="_view" value="'+view+'" category="hidden" type="string"/>'+
       '<Property name="_Version" value="2.1" category="hidden" type="string"/>'+
       '<Property name="_MarkupType" value="Dimension" category="hidden" type="string"/>'+
-      '<Property name="_DisplayType" value="Dimension" category="hidden" type="string"/>'+
+      '<Property name="_DisplayType" value="Area Measurement" category="hidden" type="string"/>'+
       '<Property name="InstanceId" value="__Markup_Instance_Id__'+nodeId+'" type="string"/>'+
-      '<Property name="_view" value="'+view+'" category="hidden" type="string"/>'+
-      '<Property name="Locked" value="false" category="hidden" type="string"/>'+
-      '<Property name="Editable" value="true" category="hidden" type="string"/>'+
+      '<Property name="Name" value="'+dimName+'" type="string"/>'+
+      '<Property name="Label" value="'+dimName+'" type="string"/>'+
+      '<Property name="Modified" value="'+created+'" type="timeInstant"/>'+
       '</Properties></Instance>';
+    results.push({key:f.key,name:f.name,label:label,netM2:netM2,
+      sqUnits:sqUnits,nodeId:nodeId,points:dimPts.length,
+      liftExcluded:!!liftRectOf(f)});
   });
-  var newData={};
-  newData[doc.mainEntry.name]=insertBeforeEnd(doc.mainEntry.data,mainText);
-  if(hasMarkup){
-    newData[doc.markupEntry.name]=insertBeforeEnd(doc.markupEntry.data,markupText);
-    var priv=dec.decode(doc.markupPrivateEntry.data);
+
+  if(priv.indexOf('</MarkupPrivate>')>=0)
     priv=priv.replace('</MarkupPrivate>',privateDims+'</MarkupPrivate>');
-    newData[doc.markupPrivateEntry.name]=enc.encode(priv);
-    var obj=dec.decode(doc.objectDefEntry.data);
-    if(obj.indexOf('</Instances>')>=0)obj=obj.replace('</Instances>',instances+'</Instances>');
-    else obj=obj.replace('</PageObjectDefinition>','<Instances>'+instances+'</Instances></PageObjectDefinition>');
-    newData[doc.objectDefEntry.name]=enc.encode(obj);
-  }
-  /* refresh size attributes in descriptor */
+  else priv+=privateDims;
+  if(obj.indexOf('<Instances>')>=0)
+    obj=obj.replace('<Instances>','<Instances>'+instances);
+  else if(obj.indexOf('</PageObjectDefinition>')>=0)
+    obj=obj.replace('</PageObjectDefinition>',
+      '<Instances>'+instances+'</Instances></PageObjectDefinition>');
+  else
+    obj='<PageObjectDefinition><Objects><Object id="__MarkupObject__"/></Objects>'+
+      '<Instances>'+instances+'</Instances></PageObjectDefinition>';
+
+  var newData={};
+  if(mainStrip.changed)newData[doc.mainEntry.name]=mainStrip.data;
+  newData[doc.markupEntry.name]=insertBeforeEnd(markupStrip.data,markupText);
+  newData[doc.markupPrivateEntry.name]=enc.encode(priv);
+  newData[doc.objectDefEntry.name]=enc.encode(obj);
+  /* refresh size attributes in descriptor for every changed resource */
   var descriptor=doc.descriptor;
   Object.keys(newData).forEach(function(name){
-    var base=name.split('\\').pop();
-    var re=new RegExp('(href="[^"]*'+base.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'"[^>]*size=")\\d+(")');
-    descriptor=descriptor.replace(re,'$1'+newData[name].length+'$2');
-    var re2=new RegExp('(size=")\\d+("[^>]*href="[^"]*'+base.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'")');
-    descriptor=descriptor.replace(re2,'$1'+newData[name].length+'$2');
+    var base=name.split('\\').pop().replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    descriptor=descriptor.replace(
+      new RegExp('(href="[^"]*'+base+'"[^>]*size=")\\d+(")'),
+      '$1'+newData[name].length+'$2');
+    descriptor=descriptor.replace(
+      new RegExp('(size=")\\d+("[^>]*href="[^"]*'+base+'")'),
+      '$1'+newData[name].length+'$2');
   });
   newData[doc.descriptorEntry.name]=enc.encode(descriptor);
+
+  /* --- self-checks: fail loudly rather than ship a broken Dimension --- */
+  var checks=[];
+  function check(ok,msg){checks.push((ok?'OK: ':'FAIL: ')+msg);if(!ok)throw new Error(msg);}
+  check(!/Locked|Editable|CanDelete|IsLocked/.test(privateDims+instances),
+    'no lock/editable fields anywhere (unlocked is their absence)');
+  check(privateDims.indexOf('<Dimension')<0&&
+        (privateDims.match(/<Area2D\b/g)||[]).length===included.length,
+    included.length+' Area2D Dimension(s), no invented <Dimension> element');
+  check(instances.indexOf('_DisplayType" value="Area Measurement"')>=0&&
+        instances.indexOf('_DisplayType" value="Dimension"')<0,
+    '_DisplayType is "Area Measurement"');
+  check(results.every(function(r,i){
+      return i===0||r.nodeId<results[i-1].nodeId;}),
+    'node IDs descending from 2147483641: '+
+      results.map(function(r){return r.nodeId;}).join(', '));
+  var pCountsOk=true,pMatch,pRe=/\nP (\d+) ([^\n]*)/g;
+  while((pMatch=pRe.exec('\n'+markupText)))
+    if(pMatch[2].trim().split(/\s+/).length!==parseInt(pMatch[1],10))pCountsOk=false;
+  check(pCountsOk,'every polygon point count matches its points exactly');
+  check(markupText.indexOf('{')<0&&markupText.indexOf('}')<0,
+    'balanced braces in the markup stream appendage (no extra })');
+  check(!mainStrip.changed||bytesToLatin1(mainStrip.data).indexOf('AC_BOUNDARY_')<0,
+    'main graphics stream carries no fixed yellow overlay or Area label');
+  results.forEach(function(r){
+    var m=privateDims.match(new RegExp(
+      'Points="([^"]*)" EPlotInstanceID="__Markup_Instance_Id__'+r.nodeId+'"'));
+    var nums=m?m[1].trim().split(/\s+/).map(Number):[];
+    var ring=[];
+    for(var i=0;i+3<nums.length;i+=2)ring.push({x:nums[i],y:nums[i+1]});
+    var sqFromPoints=Math.round(polyArea(ring)*2540*2540);
+    check(Math.abs(sqFromPoints-r.sqUnits)<=Math.max(2,r.sqUnits*0.0001),
+      r.name+' Dimension sq units '+r.sqUnits+' matches its polygon'+
+      (r.liftExcluded?' (lift already excluded, net)':''));
+    check(nums.length>=6&&
+      Math.abs(nums[nums.length-4]-nums[0])<1e-9&&
+      Math.abs(nums[nums.length-3]-nums[1])<1e-9,
+      r.name+' Points close the ring, label anchor last');
+  });
+
   var entries=doc.entries.map(function(en){
     return{name:en.name,data:newData[en.name]||en.data};});
-  var zip=zipStore(entries,doc.prefix.length);
+  var zip=await zipPackage(entries,doc.prefix.length);
   var out=new Uint8Array(doc.prefix.length+zip.length);
   out.set(doc.prefix,0);out.set(zip,doc.prefix.length);
-  return{bytes:out,hasMarkup:hasMarkup};
+  return{bytes:out,hasMarkup:true,results:results,checks:checks,
+    mainUntouched:!mainStrip.changed,removed:removedIds.length};
 }
 function buildDXF(floors,scaleDenom){
   var k=scaleDenom/1000,lines=[];
@@ -1301,19 +1804,22 @@ function buildDXF(floors,scaleDenom){
     pts.forEach(function(p){pair(10,(p.x*k).toFixed(4));pair(20,(p.y*k).toFixed(4));});
   }
   floors.filter(function(f){return f.include&&f.pts.length>=3;}).forEach(function(f){
-    var areas=floorAreas(f,scaleDenom),bb=bbox(f.pts);
-    lwpoly('AC_BOUNDARY_YELLOW',2,f.pts);
+    var dimPts=dimensionPolygon(f);
+    var netM2=polyArea(dimPts)*scaleDenom*scaleDenom/1e6;
+    var anchor=labelAnchor(f.pts,liftRectOf(f));
+    lwpoly('AC_BOUNDARY_YELLOW',2,dimPts);
     pair(0,'TEXT');pair(5,(handle++).toString(16).toUpperCase());pair(330,0);
     pair(100,'AcDbEntity');pair(8,'AC_BOUNDARY_YELLOW');
-    pair(100,'AcDbText');pair(10,(bb.x0*k).toFixed(4));pair(20,(bb.cy*k).toFixed(4));pair(30,0);
-    pair(40,0.35);pair(1,'Area = '+areas.net.toFixed(2)+' m2');
+    pair(100,'AcDbText');pair(10,(anchor.x*k).toFixed(4));pair(20,(anchor.y*k).toFixed(4));pair(30,0);
+    pair(40,0.35);pair(1,'Area = '+netM2.toFixed(2)+' m2');
   });
   pair(0,'ENDSEC');pair(0,'EOF');
   return lines.join('\n')+'\n';
 }
 var Core={parseDWF:parseDWF,detectFloors:detectFloors,floorAreas:floorAreas,
   buildDWF:buildDWF,buildDXF:buildDXF,parseW2D:parseW2D,polyArea:polyArea,unzip:unzip,
-  flattenShallowSteps:flattenShallowSteps};
+  flattenShallowSteps:flattenShallowSteps,dimensionPolygon:dimensionPolygon,
+  labelAnchor:labelAnchor};
 if(typeof window!=='undefined')window.Polyline4MEWCore=Core;
 if(typeof module!=='undefined'&&module.exports)module.exports=Core;
 
@@ -1355,7 +1861,7 @@ function renderFloors(){
       btns.appendChild(bInc);
       if(f.lift){
         var bLift=document.createElement('button');
-        bLift.textContent=f.lift.on?'Lift deducted ✓':'Lift not deducted';
+        bLift.textContent=f.lift.on?'Lift excluded from Dimension ✓':'Lift included in Dimension';
         bLift.onclick=function(ev){ev.stopPropagation();snapshot();f.lift.on=!f.lift.on;refresh();};
         btns.appendChild(bLift);
       }
@@ -1609,19 +2115,20 @@ function download(bytes,name,type){
   document.body.appendChild(a);a.click();a.remove();
   setTimeout(function(){URL.revokeObjectURL(a.href);},4000);
 }
-$('dlDwf').onclick=function(){
+$('dlDwf').onclick=async function(){
   try{
-    var res=buildDWF(state.doc,state.floors,state.scale);
+    setStatus('Saving the Dimension markups and checking them …');
+    var res=await buildDWF(state.doc,state.floors,state.scale);
     var base=(state.fileName||'drawing').replace(/\.dwf$/i,'');
     download(res.bytes,base+'_Polyline4MEW.dwf','application/octet-stream');
-    setStatus(res.hasMarkup?
-      'DWF downloaded. Each yellow area is saved as an unlocked, editable Dimension '+
-      '(Locked=false, Editable=true) on the architectural floor plans only, labelled '+
-      '“Area = … m2”, with no yellow overlay over it — click the Dimension in '+
-      'Autodesk Design Review and its points will open for editing. If Design Review '+
-      'locks it when saving, right-click the Dimension and clear Lock.':
-      'DWF downloaded with the yellow area drawn inside. Note: this file had no markup '+
-      'section, so the area could not be saved as an editable Dimension.');
+    setStatus('DWF downloaded — only editable Dimension markups inside, no fixed '+
+      'yellow overlay and no label drawn into the original drawing.\n'+
+      res.results.map(function(r){
+        return r.name+': '+r.label+'  (Dimension:~ '+r.sqUnits+' sq units'+
+          (r.liftExcluded?', lift already excluded)':')');}).join('\n')+
+      '\nClick a Dimension in Autodesk Design Review to edit its points, '+
+      'or delete it and the area is gone completely. Self-checks passed: '+
+      res.checks.length+'/'+res.checks.length+'.');
   }catch(err){setStatus('Download failed: '+(err&&err.message?err.message:err),true);}
 };
 $('dlDxf').onclick=function(){
