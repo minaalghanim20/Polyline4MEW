@@ -34,7 +34,7 @@ button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
 @media (prefers-color-scheme:dark){button.on{color:#0d1b29}}
 input[type=number],input[type=text]{min-height:38px;padding:6px 10px;border:1px solid var(--line);
   border-radius:8px;background:var(--panel);width:100%}
-.wrap{max-width:1280px;margin:0 auto;padding:18px 16px 40px}
+.wrap{max-width:860px;margin:0 auto;padding:18px 16px 40px}
 header.top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;
   background:#123a5c;color:#fff;border-bottom:4px solid var(--accent);
   border-radius:14px;padding:18px 22px;box-shadow:var(--shadow)}
@@ -56,13 +56,12 @@ header.top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-conte
 .status{margin-top:12px;padding:10px 14px;border-radius:10px;background:var(--chip);
   display:none;white-space:pre-wrap}
 .status.show{display:block}
-.grid{display:grid;grid-template-columns:330px 1fr;gap:16px;margin-top:16px;align-items:start}
-@media (max-width:900px){.grid{grid-template-columns:1fr}}
+.floorsCard{margin-top:16px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;
   box-shadow:var(--shadow);padding:16px}
 .card h2{margin:0 0 10px;font-size:16px;color:var(--navy2)}
 .card h3{margin:16px 0 8px;font-size:13px;letter-spacing:.6px;text-transform:uppercase;color:var(--muted)}
-.floor{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;cursor:pointer}
+.floor{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
 .floor.sel{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .floor.off{opacity:.5}
 .floor .name{font-weight:800;display:flex;justify-content:space-between;gap:8px}
@@ -70,11 +69,6 @@ header.top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-conte
 .floor .nums b{color:var(--ink)}
 .floor .btns{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
 .floor .btns button{min-height:34px;padding:4px 10px;font-size:13px}
-.toolbar{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
-.toolbar button{font-size:13.5px;padding:6px 11px}
-.canvasbox{position:relative;background:#fdfdf8;border:1px solid var(--line);border-radius:10px;overflow:hidden}
-canvas{display:block;width:100%;height:560px;touch-action:none;cursor:crosshair}
-@media (max-width:900px){canvas{height:430px}}
 .hint{color:var(--muted);font-size:13.5px;margin-top:8px}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:6px}
 th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right}
@@ -119,40 +113,18 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
   </label>
   <div class="status" id="status" role="status"></div>
 
-  <div class="grid">
-    <div>
-      <section class="card">
-        <h2>Floors</h2>
-        <div id="floorList"><p class="hint">No file yet.</p></div>
-        <div class="totalLine" id="totalLine"></div>
-        <div class="scaleRow">
-          <span>Scale 1 : </span>
-          <input type="number" id="scaleInput" value="100" min="1" step="1" aria-label="Scale denominator">
-        </div>
-        <div class="downloads">
-          <button class="accent" id="dlDwf">Download DWF</button>
-          <button class="primary" id="dlDxf">Download DXF</button>
-        </div>
-      </section>
-
+  <section class="card floorsCard">
+    <h2>Floors</h2>
+    <div id="floorList"><p class="hint">No file yet.</p></div>
+    <div class="totalLine" id="totalLine"></div>
+    <div class="scaleRow">
+      <span>Scale 1 : </span>
+      <input type="number" id="scaleInput" value="100" min="1" step="1" aria-label="Scale denominator">
     </div>
-
-    <section class="card">
-      <h2 id="viewerTitle">Drawing</h2>
-      <div class="toolbar" id="toolbar">
-        <button data-mode="edit" class="on">Drag points</button>
-        <button data-mode="add">Add point</button>
-        <button data-mode="draw">Draw new boundary</button>
-        <button data-mode="pan">Move view</button>
-        <button id="zoomIn" aria-label="Zoom in">＋</button>
-        <button id="zoomOut" aria-label="Zoom out">－</button>
-        <button id="fitBtn">Fit floor</button>
-        <button id="delPoint" disabled>Delete selected point</button>
-        <button id="undoBtn" disabled>Undo</button>
-      </div>
-      <div class="canvasbox"><canvas id="cv"></canvas></div>
-    </section>
-  </div>
+    <div class="downloads">
+      <button class="accent" id="dlDwf">Download DWF</button>
+    </div>
+  </section>
 
   <section class="rulesStrip" aria-label="Rules">
     <h2>Rules</h2>
@@ -160,7 +132,7 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
       <li><b>Both plans, same area</b> — architectural + area-calculation.</li>
       <li><b>Internal building area included</b> — outer wall face.</li>
       <li><b>External sitting always included;</b> garden, pool &amp; external areas excluded.</li>
-      <li><b>Lift once</b> (ground only). <b>Editable Dimension only.</b></li>
+      <li><b>Lift once</b> (basement, else ground). <b>Editable Dimension only.</b></li>
     </ul>
   </section>
 
@@ -1434,9 +1406,37 @@ async function parseDWF(arrayBuffer){
         else if(er<0.1||ew>2.5||eh>2.5)extentScore=-1.5;
       }
       return fracSeg*3+fracTxt*1.5+Math.min(fill,1)*1.2+paperScore+
-        extentScore;
+        extentScore+planSizeBonus(geomK);
     }
-    var stats0=geomStats(geom);
+    var stats0=geomStats(geom),geomKApplied=1;
+    /* Which side is misdeclared — paper size or geometry units —
+       cannot be told from fit alone (both hypotheses fit equally).
+       The drawing scale breaks the tie: under the right hypothesis
+       a floor outline is tens-to-hundreds of m², under the wrong
+       one it is a fraction of a metre or a city block. */
+    var calibDenom=100,calibCounts={};
+    geom.texts.forEach(function(t){
+      var m=normalizeDrawText(t.text).match(
+        /(?:SCALE|مقياس)\s*[:=\-]?\s*1\s*[\/:]\s*(\d+(?:\.\d+)?)/);
+      if(m)calibCounts[m[1]]=(calibCounts[m[1]]||0)+1;
+    });
+    Object.keys(calibCounts).forEach(function(k){
+      if(calibCounts[k]>=(calibCounts[calibDenom]||0))
+        calibDenom=parseFloat(k);
+    });
+    var calibPolyAreas=[];
+    geom.polys.forEach(function(poly){
+      var b=bbox(poly.pts);
+      if(b.w>2&&b.h>2)calibPolyAreas.push(polyArea(poly.pts));
+    });
+    function planSizeBonus(geomK){
+      var k=geomK*geomK*calibDenom*calibDenom/1e6;
+      for(var i=0;i<calibPolyAreas.length;i++){
+        var m2=calibPolyAreas[i]*k;
+        if(m2>=40&&m2<=2500)return 1.5;
+      }
+      return 0;
+    }
     if(paper.w&&paper.h&&stats0.mids.length){
       var score0=fitHypothesis(stats0,1,1);
       var best={geomK:1,paperK:1,score:score0};
@@ -1452,14 +1452,18 @@ async function parseDWF(arrayBuffer){
       if((best.geomK!==1||best.paperK!==1)&&best.score>score0+0.6&&
          best.score>4.2){
         if(best.paperK!==1){
+          /* Only the paper size was misdeclared; the resource
+             transforms were already in the declared unit, so their
+             unit factor must NOT change — scaling it here shrank
+             the exported Dimension by the same factor. */
           paper={w:paper.w*best.paperK,h:paper.h*best.paperK,
             x0:(paper.x0||0)*best.paperK,y0:(paper.y0||0)*best.paperK,
-            unitFactor:unitFactor*best.paperK};
-          unitFactor=unitFactor*best.paperK;
+            unitFactor:unitFactor};
           geom.warnings.push('Paper units corrected (×'+
             (Math.round(best.paperK*1000)/1000)+
             ') so the plans fit the sheet at full size.');
         }else{
+          geomKApplied=best.geomK;
           transform=affineScale(transform,best.geomK);
           transform.scaleX=transform.a;transform.scaleY=transform.d;
           transform.offX=transform.e;transform.offY=transform.f;
@@ -1503,6 +1507,7 @@ async function parseDWF(arrayBuffer){
     }
     var doc={mainEntry:mainEntry,transform:transform,paper:paper,
       paperUnitFactor:unitFactor,coordShift:coordShift,
+      geomK:geomKApplied,
       segs:geom.segs,polys:geom.polys,texts:geom.texts,
       warnings:geom.warnings.slice()};
     Object.keys(extra||{}).forEach(function(k){doc[k]=extra[k];});
@@ -1518,6 +1523,7 @@ async function parseDWF(arrayBuffer){
       markupRes:null,markupEntry:null,objectDefEntry:null,
       markupPrivateEntry:null,sheetCount:1});
     plain.warnings.push('No markup section in this file — it will be created on download.');
+    plain.sheetIndex=0;plain.sheetName='';plain.sheets=[plain];
     return plain;
   }
   var prefix=zipAt>0?bytes.subarray(0,zipAt):null;
@@ -1552,6 +1558,7 @@ async function parseDWF(arrayBuffer){
       markupEntry:null,objectDefEntry:null,markupPrivateEntry:null,
       sheetCount:1});
     bare.warnings.push('No markup section in this file — it will be created on download.');
+    bare.sheetIndex=0;bare.sheetName='';bare.sheets=[bare];
     return bare;
   }
   function resourcesOf(descriptor){
@@ -1623,12 +1630,23 @@ async function parseDWF(arrayBuffer){
   });
   if(!sheets.length)
     throw new Error('No 2D graphics stream found in this DWF.');
-  sheets.sort(function(a,b){return b._score-a._score;});
-  var doc=sheets[0];
-  delete doc._score;
-  if(descriptors.length>1)
-    doc.warnings.push('Used the sheet with the floor plans ('+
-      descriptors.length+' sheets in file).');
+  /* Keep every section in file order. A DWF with one layout per floor
+     carries each plan in its own section, with its own paper, main
+     transform and markup transform: the Dimension for a plan must be
+     detected in that section's coordinates and written into that
+     section's markup resources. Choosing a single "best" sheet left
+     every other sheet untouched and threw small yellow squares far
+     from the plan on the chosen one. */
+  sheets.forEach(function(sh,i){
+    sh.sheetIndex=i;sh.sheetCount=sheets.length;
+    var pageTag=(sh.descriptor||'').match(/<[\w.:-]*Page\b[^>]*>/i);
+    sh.sheetName=pageTag?(attr(pageTag[0],'name')||''):'';});
+  var doc=sheets.slice().sort(function(a,b){return b._score-a._score;})[0];
+  sheets.forEach(function(sh){delete sh._score;});
+  doc.sheets=sheets;
+  if(sheets.length>1)
+    doc.warnings.push(sheets.length+
+      ' sheets in file — each floor plan gets its Dimension on its own sheet.');
   if(!(doc.markupEntry&&doc.objectDefEntry&&doc.markupPrivateEntry))
     doc.warnings.push('No markup section in this file — it will be created on download.');
   return doc;
@@ -2162,7 +2180,8 @@ function detectFloors(doc){
       var info=polyInfo(poly),pts=info.pts,b=info.bbox;
       if(pts.length<4)return;
       var A=info.area,m2=A*denom*denom/1e6;
-      if(m2<20||m2>1800)return;
+      if(m2<20||m2>6000)return;
+      if(Math.min(b.w,b.h)<30*u)return; /* title-block cell, not a floor */
       if(b.w>200*u&&b.h>140*u&&b.w*b.h/A<1.06)return; /* plot / frame rectangle */
       if(Math.min(b.w,b.h)<60*u&&Math.max(b.w,b.h)/Math.max(1,Math.min(b.w,b.h))>2)return; /* title strip */
       if(poly.fill&&poly.color&&poly.color[0]>245&&poly.color[1]>245&&poly.color[2]>245)return;
@@ -2211,13 +2230,13 @@ function detectFloors(doc){
     var liftText=doc.texts.filter(function(t){
       return isLiftText(t.text)&&pointInPoly(t,pts);})[0];
     if(!liftText)return null;
-    var bestLift=null;
+    var lu=100/Math.max(1,scaleDenom),bestLift=null;
     doc.polys.forEach(function(poly){
       if(!poly._rawBbox)poly._rawBbox=bbox(poly.pts);
       var rb=poly._rawBbox;
-      if(rb.w<7||rb.h<7||rb.w>34||rb.h>34)return;
+      if(rb.w<7*lu||rb.h<7*lu||rb.w>34*lu||rb.h>34*lu)return;
       var d=Math.hypot(rb.cx-liftText.x,rb.cy-liftText.y);
-      if(d>55||!pointInPoly({x:rb.cx,y:rb.cy},pts))return;
+      if(d>55*lu||!pointInPoly({x:rb.cx,y:rb.cy},pts))return;
       if(!bestLift||d<bestLift.d)bestLift={d:d,rb:rb};
     });
     return bestLift?{x0:bestLift.rb.x0,y0:bestLift.rb.y0,
@@ -2227,19 +2246,21 @@ function detectFloors(doc){
   function geometryPlans(){
     if(_geomPlans)return _geomPlans;
     var plans=[],outlineCands=[];
+    var gu=100/Math.max(1,scaleDenom);
     doc.polys.forEach(function(poly){
       if(!poly._rawBbox)poly._rawBbox=bbox(poly.pts);
       var rb=poly._rawBbox;
-      if(rb.w<45||rb.h<45||rb.w>460||rb.h>460)return;
+      if(rb.w<45*gu||rb.h<45*gu||rb.w>700*gu||rb.h>700*gu)return;
       if(doc.paper&&doc.paper.w&&
          rb.w>doc.paper.w*0.92&&rb.h>doc.paper.h*0.65)return;
       var info=polyInfo(poly),pts=info.pts,b=info.bbox,A=info.area;
-      if(pts.length<4||A<2200||A>150000)return;
+      if(pts.length<4||A<2200*gu*gu||A>600000*gu*gu)return;
       var rectness=A/Math.max(1,b.w*b.h);
-      if(rectness<0.32||rectness>0.985)return;
+      if(rectness<0.32)return; /* rectangular plans are real plans;
+         room labels below separate them from frames */
       if(scaleFound){
         var m2=A*scaleDenom*scaleDenom/1e6;
-        if(m2<20||m2>1800)return;
+        if(m2<20||m2>6000)return;
       }
       outlineCands.push({pts:pts,bbox:b,area:A,rectness:rectness});
     });
@@ -2268,6 +2289,8 @@ function detectFloors(doc){
       if(segCount<8&&rooms<2)return;
       var score=Math.min(A,60000)/100+rooms*35+Math.min(segCount,600)/6-
         gardenPool*90+sittingIn*25;
+      if(cand.rectness>0.985)score-=300; /* frame-like; a real
+         rectangular plan still wins on its room labels */
       if(cand.rectness>0.97&&rooms===0)score-=220;
       plans.push({pts:pts,bbox:b,area:A,rooms:rooms,segCount:segCount,
         score:score,source:'outline'});
@@ -2313,12 +2336,37 @@ function detectFloors(doc){
       var distToBox=Math.hypot(dxToBox,dyToBox);
       if(dx>0||distToBox>130*u)return;
       var m2=pl.area*denom*denom/1e6;
-      if(scaleFound&&(m2<25||m2>1600))return;
+      if(scaleFound&&(m2<25||m2>6000))return;
       var score=pl.rooms*30-distToBox*1.2+Math.min(m2,350)/3+
         Math.min(pl.segCount,400)/10;
       if(!best||score>best.score)best={plan:pl,score:score};
     });
     return best?best.plan:null;
+  }
+  /* Layout sheets put the floor title in the title block, far from
+     the plan itself. When the title's own region holds no room
+     labels (only title-block cells — the 27 m² "ground floor"), the
+     floor is the large room-labelled outline elsewhere on the
+     sheet, provided no other floor title claims it. */
+  function farGeometryPlan(label,denom){
+    var best=null;
+    geometryPlans().forEach(function(pl){
+      if(pl.rooms<3)return;
+      var m2=pl.area*denom*denom/1e6;
+      if(scaleFound&&(m2<40||m2>6000))return;
+      var claimed=labels.some(function(o){
+        return o!==label&&!o.isArea&&o._region&&
+          pl.bbox.cx>=o._region.x0&&pl.bbox.cx<=o._region.x1&&
+          pl.bbox.cy>=o._region.y0&&pl.bbox.cy<=o._region.y1&&
+          doc.texts.some(function(t){
+            return inRegion(t,o._region)&&isRoomText(t.text);});
+      });
+      if(claimed)return;
+      var d=Math.hypot(pl.bbox.cx-label.x,pl.bbox.cy-label.y);
+      var score=pl.score-d*0.15;
+      if(!best||score>best.score)best={plan:pl,score:score,m2:m2};
+    });
+    return best;
   }
   /* group labels by floor, prefer architectural PLAN */
   var byKey={};
@@ -2353,9 +2401,10 @@ function detectFloors(doc){
       var rooms=textsInside(c.pts,label._region,isRoomText);
       if(!rooms)return;
       var gp=textsInside(c.pts,label._region,isGardenPoolText);
+      var sittingIn=textsInside(c.pts,label._region,isSittingText);
       var denom=label.scaleDenom||100;
       var m2=c.area*denom*denom/1e6;
-      var score=rooms*100-gp*70+Math.min(m2,450)*0.05;
+      var score=rooms*100+sittingIn*40-gp*70+Math.min(m2,600)*0.2;
       if(score>bestScore){bestScore=score;best=c;}
     });
     return best||label._cand[0];
@@ -2764,7 +2813,9 @@ function detectFloors(doc){
        so its exact wall lines matter: candidate sides are the drawing's own
        segment coordinates, never rounded to a grid. */
     var lift=null;
-    if(key!=='GROUND'){
+    { /* lift shaft on every floor; which floor counts it (basement
+         if present, else ground) is decided in detectAllFloors,
+         every other floor deducts it */
       var liftText=doc.texts.filter(function(t){return inRegion(t,r)&&isLiftText(t.text);})[0];
       if(liftText){
         var mmPerM=1000/Math.max(1,denom);      /* paper mm per metre */
@@ -2917,17 +2968,16 @@ function detectFloors(doc){
         /* the LIFT label normally sits inside the shaft; only if no void
            contains it do we search the wider neighbourhood */
         if(!searchLift(true))searchLift(false);
-        if(bestRect)lift={x0:bestRect.b.x0,y0:bestRect.b.y0,x1:bestRect.b.x1,y1:bestRect.b.y1,on:true};
-        else warnings.push(floorTitle(key)+': lift not found — check.');
+        if(bestRect)lift={x0:bestRect.b.x0,y0:bestRect.b.y0,
+          x1:bestRect.b.x1,y1:bestRect.b.y1,
+          on:key!=='GROUND'&&key!=='BASEMENT'};
+        else if(key!=='GROUND'&&key!=='BASEMENT')
+          warnings.push(floorTitle(key)+': lift not found — check.');
       }
     }
     if(arch&&area&&!areaPlan)
       warnings.push(floorTitle(key)+': area plan not aligned — check.');
-    if(!arch){
-      source+='; area-calculation plan only';
-      if(key!=='GROUND'&&!lift)
-        warnings.push(floorTitle(key)+': lift not found — check.');
-    }
+    if(!arch)source+='; area-calculation plan only';
     /* --- sanity guard: never export a boundary that is not clearly
        this floor, on this plan, at this scale. Uncertain floors are
        flagged for manual tracing instead of downloading wrong. --- */
@@ -2946,8 +2996,14 @@ function detectFloors(doc){
     }).length;
     if(arch&&roomsInside===0)
       check.push('no room labels inside the boundary — wrong outline?');
-    if(check.length){
+    var curM2=polyArea(pts)*denom*denom/1e6;
+    var farPlan=(!arch||roomsInside===0||curM2<40)?
+      farGeometryPlan(label,denom):null;
+    if(check.length||(farPlan&&farPlan.m2>curM2*2.5)){
       var gp2=nearestGeometryPlan(label,r,u,denom);
+      if(farPlan&&farPlan.m2>curM2*2.5&&
+         (!gp2||farPlan.plan.area>gp2.area*1.5))
+        gp2=farPlan.plan;
       if(gp2&&gp2.rooms>=1){
         var newPts=cleanPoly(gp2.pts);
         var newRegion={x0:gp2.bbox.x0-25,x1:gp2.bbox.x1+25,
@@ -2976,10 +3032,11 @@ function detectFloors(doc){
                 region:{x0:twin.bbox.x0-25,x1:twin.bbox.x1+25,
                   y0:twin.bbox.y0-25,y1:twin.bbox.y1+25}};
           }
-          if(key!=='GROUND'&&(!lift||
-              !pointInPoly({x:(lift.x0+lift.x1)/2,
-                y:(lift.y0+lift.y1)/2},pts)))
-            lift=findLiftRect(pts)||lift;
+          if(!lift||!pointInPoly({x:(lift.x0+lift.x1)/2,
+                y:(lift.y0+lift.y1)/2},pts)){
+            var foundLift=findLiftRect(pts);
+            if(foundLift)lift=foundLift;
+          }
         }
       }
     }
@@ -3085,7 +3142,8 @@ function detectFloors(doc){
           region:{x0:pair.area.bbox.x0-25,x1:pair.area.bbox.x1+25,
             y0:pair.area.bbox.y0-25,y1:pair.area.bbox.y1+25}};
       }
-      var lift=key!=='GROUND'?findLiftRect(pts):null;
+      var lift=findLiftRect(pts);
+      if(lift)lift.on=key!=='GROUND'&&key!=='BASEMENT';
       var check=boundaryProblems(pts,region,scaleDenom);
       if(!scaleFound){
         check=check.filter(function(c){
@@ -3143,18 +3201,114 @@ function floorAreas(floor,scaleDenom){
    the architectural points therefore updates both copies on download. */
 function floorPlacements(floor){
   var out=[{floor:floor,kind:floor.areaOnly?'area':'arch',suffix:floor.key,
+    sheetIndex:floor.sheetIndex||0,
     name:floor.name+(floor.areaOnly?' — Area Plan':''),pts:floor.pts,lift:floor.lift,
     region:floor.region}];
   if(floor.areaPlan&&!floor.areaOnly){
     var dx=floor.areaPlan.dx,dy=floor.areaPlan.dy;
     out.push({floor:floor,kind:'area',suffix:floor.key+'_AREA',
+      sheetIndex:floor.sheetIndex||0,
       name:floor.name+' — Area Plan',
       pts:floor.pts.map(function(p){return{x:p.x+dx,y:p.y+dy};}),
       lift:floor.lift?{x0:floor.lift.x0+dx,y0:floor.lift.y0+dy,
         x1:floor.lift.x1+dx,y1:floor.lift.y1+dy,on:floor.lift.on}:null,
       region:floor.areaPlan.region});
   }
+  /* area-calculation plan on its own sheet: same boundary, mapped into
+     that sheet's paper coordinates (its own origin and scale) */
+  if(floor.areaSheetPlan&&!floor.areaOnly){
+    out.push({floor:floor,kind:'area',suffix:floor.key+'_AREA',
+      sheetIndex:floor.areaSheetPlan.sheetIndex,
+      scaleDenom:floor.areaSheetPlan.scaleDenom,
+      name:floor.name+' — Area Plan',
+      pts:floor.areaSheetPlan.pts,lift:floor.areaSheetPlan.lift,
+      region:floor.areaSheetPlan.region});
+  }
   return out;
+}
+
+/* Detect floors on EVERY sheet of a multi-section DWF, in each
+   section's own coordinates. Sheets whose titles name a floor keep
+   their floors; geometry-only outlines on unlabelled sheets
+   (elevations, sections, title sheets) are dropped when labelled
+   floor sheets exist, so no Dimension lands on an elevation. An
+   area-calculation sheet is merged into its architectural floor as
+   a second placement on that sheet, same boundary and same area. */
+function detectAllFloors(doc){
+  var sheets=(doc.sheets&&doc.sheets.length)?doc.sheets:[doc];
+  /* Lift counted once only: on the basement when there is one,
+     otherwise on the ground floor; deducted on every other floor. */
+  function liftOnce(floors){
+    var counted=floors.some(function(f){return f.key==='BASEMENT';})?
+      'BASEMENT':'GROUND';
+    floors.forEach(function(f){
+      if(f.lift)f.lift.on=f.key!==counted;
+    });
+  }
+  if(sheets.length===1){
+    var single=detectFloors(sheets[0]);
+    single.floors.forEach(function(f){
+      f.sheetIndex=sheets[0].sheetIndex||0;
+      f.sheetName=sheets[0].sheetName||'';});
+    liftOnce(single.floors);
+    return single;
+  }
+  var perSheet=sheets.map(function(sh){
+    return{sheet:sh,det:detectFloors(sh)};});
+  function isGeometry(f){
+    return /^plan detected from drawing geometry/.test(f.source||'');}
+  var anyLabelled=perSheet.some(function(r){
+    return r.det.labels.length&&
+      r.det.floors.some(function(f){return !isGeometry(f);});});
+  var floors=[],warnings=[],labels=[];
+  perSheet.forEach(function(r){
+    warnings=warnings.concat(r.det.warnings);
+    labels=labels.concat(r.det.labels);
+    var labelKeys={};
+    r.det.labels.forEach(function(l){labelKeys[l.key]=1;});
+    r.det.floors.forEach(function(f){
+      if(anyLabelled&&isGeometry(f)&&!labelKeys[f.key])return;
+      f.sheetIndex=r.sheet.sheetIndex||0;
+      f.sheetName=r.sheet.sheetName||'';
+      floors.push(f);
+    });
+  });
+  /* merge an area-calculation sheet into its architectural floor */
+  floors=floors.filter(function(f){
+    if(!f.areaOnly||!f.pts.length)return true;
+    var arch=null;
+    floors.forEach(function(o){
+      if(!arch&&o!==f&&!o.areaOnly&&o.key===f.key&&
+         o.sheetIndex!==f.sheetIndex&&!o.areaPlan&&!o.areaSheetPlan&&
+         o.pts.length)arch=o;});
+    if(!arch)return true;
+    var ab=bbox(arch.pts),fb=bbox(f.pts);
+    var kx=ab.w?fb.w/ab.w:1,ky=ab.h?fb.h/ab.h:1;
+    var k=(kx+ky)/2;
+    if(!(k>0.05&&k<20))return true;
+    function mapPt(p){return{x:fb.cx+(p.x-ab.cx)*k,
+                              y:fb.cy+(p.y-ab.cy)*k};}
+    arch.areaSheetPlan={sheetIndex:f.sheetIndex,
+      scaleDenom:f.scaleDenom||arch.scaleDenom,
+      pts:arch.pts.map(mapPt),
+      lift:arch.lift?{x0:mapPt({x:arch.lift.x0,y:arch.lift.y0}).x,
+        y0:mapPt({x:arch.lift.x0,y:arch.lift.y0}).y,
+        x1:mapPt({x:arch.lift.x1,y:arch.lift.y1}).x,
+        y1:mapPt({x:arch.lift.x1,y:arch.lift.y1}).y,
+        on:arch.lift.on}:null,
+      region:f.region};
+    return false;
+  });
+  floors.sort(function(a,b){
+    var d=(FLOOR_ORDER[a.key]||99)-(FLOOR_ORDER[b.key]||99);
+    return d||((a.sheetIndex||0)-(b.sheetIndex||0));});
+  liftOnce(floors);
+  var scaleDenom=100,scaleFound=false;
+  perSheet.forEach(function(r){
+    if(r.det.scaleFound&&!scaleFound){
+      scaleDenom=r.det.scaleDenom;scaleFound=true;}});
+  return{floors:floors,scaleDenom:scaleDenom,scaleFound:scaleFound,
+    warnings:warnings,labels:labels};
 }
 
 /* ---- export: ONLY editable Dimension markups, nothing fixed ----
@@ -3451,17 +3605,27 @@ function ensureMarkup(doc){
   else if(/<\/[\w.-]+:Page>|<\/Page>/.test(descriptor))
     descriptor=descriptor.replace(/<\/[\w.-]+:Page>|<\/Page>/,
       function(m){return '<'+px+'Resources>'+tags+'</'+px+'Resources>'+m;});
+  else descriptor=descriptor.replace(/<\/[\w.:-]+>\s*$/,
+      function(m){return '<'+px+'Resources>'+tags+'</'+px+'Resources>'+m;});
   out.descriptor=descriptor;
   /* register the new resources in the manifest section that already
      lists this sheet, so Design Review sees the same package */
   if(doc.manifestEntry&&doc.manifestEntry.data){
     var manifest=dec.decode(doc.manifestEntry.data);
+    /* register in THIS section's Toc, whatever prefix the manifest
+       uses — resources missing from the manifest are ignored by
+       Design Review, which reads as "the file did nothing" */
+    var mpxM=manifest.match(/<([\w.-]+):(?:Manifest|Toc)\b/);
+    var mpx=mpxM?mpxM[1]+':':'';
     var mainHref=doc.mainEntry?doc.mainEntry.name:'';
     var secAt=mainHref?manifest.indexOf('href="'+mainHref+'"'):-1;
-    var tocEnd=secAt>=0?manifest.indexOf('</dwf:Toc>',secAt):-1;
+    if(secAt<0&&doc.descriptorEntry)
+      secAt=manifest.indexOf('href="'+doc.descriptorEntry.name+'"');
+    var tocEnd=secAt>=0?manifest.indexOf('</'+mpx+'Toc>',secAt):-1;
+    if(tocEnd<0)tocEnd=manifest.indexOf('</'+mpx+'Toc>');
     if(tocEnd>=0){
       var resTags=additions.map(function(a){
-        return '<dwf:Resource role="'+a.role+'" mime="'+a.mime+
+        return '<'+mpx+'Resource role="'+a.role+'" mime="'+a.mime+
           '" href="'+a.entry.name+'"/>';}).join('');
       manifest=manifest.slice(0,tocEnd)+resTags+manifest.slice(tocEnd);
       out.manifestEntry={name:doc.manifestEntry.name,
@@ -3474,10 +3638,16 @@ function ensureMarkup(doc){
   out._markupCreated=true;
   return out;
 }
-async function buildDWF(doc,floors,scaleDenom){
+/* Write one section's Dimensions into that section's own markup
+   resources, using that section's paper units, markup transform and
+   coordinate shift. shared carries the package entries/manifest so
+   several sections accumulate into one output file. */
+async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
   var enc=new TextEncoder(),dec=new TextDecoder('utf-8');
-  var placements=assertExportable(doc,floors,scaleDenom);
+  var doc={};Object.keys(sheet).forEach(function(k){doc[k]=sheet[k];});
+  doc.entries=shared.entries;doc.manifestEntry=shared.manifestEntry;
   doc=ensureMarkup(doc);
+  shared.entries=doc.entries;shared.manifestEntry=doc.manifestEntry;
   /* Markup stream coordinates: invert the markup resource's full
      affine transform (scale, Y-flip/rotation and origin offset), in
      paper units normalised to mm. Using only scaleX — or treating an
@@ -3488,54 +3658,28 @@ async function buildDWF(doc,floors,scaleDenom){
   var markupAff=(doc.markupRes&&(doc.markupRes.a||doc.markupRes.scaleX))?
     affineOf(doc.markupRes):{a:1e-5,b:0,c:0,d:1e-5,e:0,f:0};
   var markupAffMm=affineScale(markupAff,paperUnitFactor);
-  /* Calibrate against markup polygons already in the file: if they
-     only fit the sheet after a unit factor, the markup transform unit
-     differs from the paper unit — apply that factor. */
-  (function calibrateMarkup(){
-    if(!doc.paper||!doc.paper.w)return;
-    var text=bytesToLatin1(doc.markupEntry.data),rawPts=[],m;
-    var re=/\nP (\d+) ([0-9,\- ]+)/g;
-    while((m=re.exec(text))){
-      m[2].trim().split(/\s+/).forEach(function(pair){
-        var xy=pair.split(',');
-        if(xy.length===2)rawPts.push({x:parseFloat(xy[0]),y:parseFloat(xy[1])});
-      });
-    }
-    if(rawPts.length<4)return;
-    var mmPts=rawPts.map(function(p){return affineApply(markupAffMm,p.x,p.y);});
-    var bb=bbox(mmPts);
-    function fit(k){
-      var x0=bb.x0*k,y0=bb.y0*k,x1=bb.x1*k,y1=bb.y1*k;
-      var px0=doc.paper.x0||0,py0=doc.paper.y0||0,
-          px1=px0+doc.paper.w,py1=py0+doc.paper.h;
-      var ix=Math.max(0,Math.min(x1,px1)-Math.max(x0,px0)),
-          iy=Math.max(0,Math.min(y1,py1)-Math.max(y0,py0));
-      return (ix*iy)/Math.max(1,(x1-x0)*(y1-y0))*2+
-        Math.min((ix*iy)/(doc.paper.w*doc.paper.h),1);
-    }
-    var score0=fit(1);
-    if(score0>=1.2)return;
-    var insideN=mmPts.filter(function(p){
-      return p.x>=(doc.paper.x0||0)-25&&
-        p.x<=(doc.paper.x0||0)+doc.paper.w+25&&
-        p.y>=(doc.paper.y0||0)-25&&
-        p.y<=(doc.paper.y0||0)+doc.paper.h+25;}).length;
-    if(mmPts.length&&insideN/mmPts.length>0.75)return;
-    var bestK=1,bestScore=score0;
-    [25.4,1/25.4,10,0.1,2.54,1/2.54].forEach(function(k){
-      var sc=fit(k);if(sc>bestScore){bestScore=sc;bestK=k;}
-    });
-    if(bestK!==1&&bestScore>1.6)markupAffMm=affineScale(markupAffMm,bestK);
-  })();
-  var markupInv=affineInvert(markupAffMm);
-  if(!markupInv){
-    /* degenerate markup transform: fall back to the standard
-       1e-5 mm/unit markup scale instead of refusing the download */
+  /* The descriptor markup transform is authoritative: Design
+     Review renders the markup stream through exactly that affine,
+     so the stream coordinates must invert it as written — never
+     rescale it by a guessed unit factor. Rescaling here while the
+     descriptor kept the old transform is what shrank the yellow
+     Dimension to a small square away from its plan. Only a
+     missing/degenerate transform is replaced, and then the
+     descriptor is rewritten to match (below). */
+  var markupInv=affineInvert(markupAffMm),markupTransformFixed=false;
+  if(!markupInv||!(doc.markupRes&&(doc.markupRes.a||doc.markupRes.scaleX))){
     markupAffMm={a:1e-5,b:0,c:0,d:1e-5,e:0,f:0};
     markupInv=affineInvert(markupAffMm);
+    markupTransformFixed=true;
   }
   var coordShift=doc.coordShift||{x:0,y:0};
-  function exportPt(p){return{x:p.x-coordShift.x,y:p.y-coordShift.y};}
+  var geomK=doc.geomK||1;
+  /* Internal points may have been centred (coordShift) and unit-
+     calibrated (geomK) for detection; export maps them back to the
+     paper coordinates Design Review renders the drawing at, so the
+     Dimension lands exactly on its plan. */
+  function exportPt(p){return{x:(p.x-coordShift.x)/geomK,
+                               y:(p.y-coordShift.y)/geomK};}
   function markRaw(p){var q=exportPt(p);
     return affineApply(markupInv,q.x,q.y);}
   function markPt(p){var r=markRaw(p);
@@ -3555,16 +3699,15 @@ async function buildDWF(doc,floors,scaleDenom){
   var priv=dec.decode(doc.markupPrivateEntry.data);
   var obj=dec.decode(doc.objectDefEntry.data);
   var floorBoxes=[];
-  floors.forEach(function(f){
-    floorBoxes.push(f.region||bbox(f.pts));
-    if(f.areaPlan&&f.areaPlan.region)floorBoxes.push(f.areaPlan.region);
+  placements.forEach(function(pl){
+    floorBoxes.push(pl.region||bbox(pl.pts));
   });
   function onFloorPlan(pointsAttr){
     var nums=pointsAttr.trim().split(/\s+/).map(Number),xs=[],ys=[];
     for(var i=0;i+1<nums.length;i+=2){xs.push(nums[i]*25.4);ys.push(nums[i+1]*25.4);}
     if(!xs.length)return false;
-    var cx=(Math.min.apply(null,xs)+Math.max.apply(null,xs))/2+coordShift.x,
-        cy=(Math.min.apply(null,ys)+Math.max.apply(null,ys))/2+coordShift.y;
+    var cx=(Math.min.apply(null,xs)+Math.max.apply(null,xs))/2*geomK+coordShift.x,
+        cy=(Math.min.apply(null,ys)+Math.max.apply(null,ys))/2*geomK+coordShift.y;
     return floorBoxes.some(function(r){
       return cx>=r.x0-10&&cx<=r.x1+10&&cy>=r.y0-10&&cy<=r.y1+10;});
   }
@@ -3642,15 +3785,18 @@ async function buildDWF(doc,floors,scaleDenom){
   var markupText='',privateDims='',instances='',results=[];
   placements.forEach(function(f){
     var dimPts=dimensionPolygon(f);
-    var denom=f.floor.scaleDenom||scaleDenom||100;
+    var denom=f.scaleDenom||f.floor.scaleDenom||scaleDenom||100;
     var netPaperMm2=polyArea(dimPts);
     var netM2=netPaperMm2*denom*denom/1e6;
     var label='Area = '+netM2.toFixed(2)+' m2';
-    var sqUnits=Math.round(netPaperMm2*10000);
+    /* sq units are read by Design Review from the exported
+       polygon itself (paper in² × 2540²), so they must be computed
+       in exported paper coordinates, not calibrated internal ones */
+    var sqUnits=Math.round(netPaperMm2/(geomK*geomK)*10000);
     var dimName='Dimension:~ '+sqUnits+' sq units';
     var anchor=labelAnchor(f.pts,liftRectOf(f));
     var nodeId=allocNodeId();
-    markupText+="(Node "+nodeId+" 'AC_AREA_"+f.suffix+"')\n"+
+    markupText+="\n(Node "+nodeId+" 'AC_AREA_"+f.suffix+"')\n"+
       '(Color 255,255,0,127)\nF\nP '+dimPts.length+' '+dimPts.map(markPt).join(' ')+'\n'+
       'f\n(Color 255,0,0,255)(Font (Name \'MS Shell Dlg\') (Height '+fontHeight+'))\n'+
       '(Text '+markPt(anchor)+" '~ "+sqUnits+" sq units')\n";
@@ -3705,8 +3851,22 @@ async function buildDWF(doc,floors,scaleDenom){
   newData[doc.markupEntry.name]=insertBeforeEnd(markupStrip.data,markupText);
   newData[doc.markupPrivateEntry.name]=enc.encode(priv);
   newData[doc.objectDefEntry.name]=enc.encode(obj);
-  /* refresh size attributes in descriptor for every changed resource */
   var descriptor=doc.descriptor;
+  if(markupTransformFixed&&doc.markupEntry){
+    var mBase=doc.markupEntry.name.split('\\').pop()
+      .replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    var mScale=String(1e-5/paperUnitFactor);
+    var mTransform='transform="'+mScale+' 0 0 0 0 '+mScale+
+      ' 0 0 0 0 1 0 0 0 0 1"';
+    descriptor=descriptor.replace(
+      new RegExp('(<[^>]*href="[^"]*'+mBase+'"[^>]*?)transform="[^"]*"'),
+      '$1'+mTransform);
+    if(descriptor.indexOf(mTransform)<0)
+      descriptor=descriptor.replace(
+        new RegExp('(<[^>]*href="[^"]*'+mBase+'"[^>]*?)(/?>)'),
+        '$1 '+mTransform+'$2');
+  }
+  /* refresh size attributes in descriptor for every changed resource */
   Object.keys(newData).forEach(function(name){
     var base=name.split('\\').pop().replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
     descriptor=descriptor.replace(
@@ -3772,14 +3932,40 @@ async function buildDWF(doc,floors,scaleDenom){
     pl.pts.forEach(function(p){
       var raw=markRaw(p),back=affineApply(markupAffMm,raw.x,raw.y);
       maxErr=Math.max(maxErr,Math.hypot(
-        back.x+coordShift.x-p.x,back.y+coordShift.y-p.y));
+        back.x*geomK+coordShift.x-p.x,back.y*geomK+coordShift.y-p.y));
     });
     check(maxErr<0.01,pl.name+' markup points land exactly on the plan '+
       '(transform round-trip '+(maxErr*1000).toFixed(2)+' µm)');
   });
 
-  var entries=doc.entries.map(function(en){
-    if(newData[en.name])return{name:en.name,data:newData[en.name]};
+  if(doc._manifestChanged&&doc.manifestEntry)
+    newData[doc.manifestEntry.name]=doc.manifestEntry.data;
+  return{newData:newData,results:results,checks:checks,
+    mainUntouched:!mainStrip.changed,removed:removedIds.length};
+}
+async function buildDWF(doc,floors,scaleDenom){
+  var placements=assertExportable(doc,floors,scaleDenom);
+  var sheets=(doc.sheets&&doc.sheets.length)?doc.sheets:[doc];
+  var shared={entries:doc.entries,manifestEntry:doc.manifestEntry};
+  var allNewData={},allResults=[],allChecks=[],removed=0;
+  var mainUntouched=true;
+  for(var si=0;si<sheets.length;si++){
+    var sheetPlacements=placements.filter(function(pl){
+      return (pl.sheetIndex||0)===(sheets[si].sheetIndex||0);});
+    if(!sheetPlacements.length)continue;
+    var sheetFloors=floors.filter(function(f){
+      return (f.sheetIndex||0)===(sheets[si].sheetIndex||0);});
+    var r=await buildSheetDWF(sheets[si],sheetPlacements,sheetFloors,
+      scaleDenom,shared);
+    Object.keys(r.newData).forEach(function(k){allNewData[k]=r.newData[k];});
+    allResults=allResults.concat(r.results);
+    allChecks=allChecks.concat(r.checks);
+    removed+=r.removed;
+    mainUntouched=mainUntouched&&r.mainUntouched;
+  }
+  if(!allResults.length)throw new Error('No floor boundary to save.');
+  var entries=shared.entries.map(function(en){
+    if(allNewData[en.name])return{name:en.name,data:allNewData[en.name]};
     if(en.data)return{name:en.name,data:en.data};
     /* entry this parser could not decompress: pass it through as-is */
     return{name:en.name,data:en.rawComp||new Uint8Array(0),
@@ -3788,8 +3974,8 @@ async function buildDWF(doc,floors,scaleDenom){
   var zip=await zipPackage(entries,doc.prefix.length);
   var out=new Uint8Array(doc.prefix.length+zip.length);
   out.set(doc.prefix,0);out.set(zip,doc.prefix.length);
-  return{bytes:out,hasMarkup:true,results:results,checks:checks,
-    mainUntouched:!mainStrip.changed,removed:removedIds.length};
+  return{bytes:out,hasMarkup:true,results:allResults,checks:allChecks,
+    mainUntouched:mainUntouched,removed:removed};
 }
 function buildDXF(floors,scaleDenom,doc){
   assertExportable(doc||null,floors,scaleDenom);
@@ -3823,7 +4009,7 @@ function buildDXF(floors,scaleDenom,doc){
   pair(0,'ENDSEC');pair(0,'EOF');
   return lines.join('\n')+'\n';
 }
-var Core={parseDWF:parseDWF,detectFloors:detectFloors,floorAreas:floorAreas,
+var Core={parseDWF:parseDWF,detectFloors:detectFloors,detectAllFloors:detectAllFloors,floorAreas:floorAreas,
   floorPlacements:floorPlacements,
   buildDWF:buildDWF,buildDXF:buildDXF,parseW2D:parseW2D,polyArea:polyArea,unzip:unzip,
   flattenShallowSteps:flattenShallowSteps,dimensionPolygon:dimensionPolygon,
@@ -3834,56 +4020,43 @@ if(typeof window!=='undefined')window.Polyline4MEWCore=Core;
 if(typeof module!=='undefined'&&module.exports)module.exports=Core;
 
 /* ============================ UI ============================ */
+/* Upload, floors/areas, download. No drawing preview. */
 if(typeof document==='undefined'||!$('fileInput'))return;
-var state={doc:null,floors:[],sel:0,scale:100,mode:'edit',view:null,drag:null,
-  selPoint:-1,drawPts:[],history:[],fileName:''};
-var cv=$('cv'),ctx=cv.getContext('2d');
-
+var state={doc:null,floors:[],scale:100,fileName:''};
 function setStatus(msg){
   var el=$('status');el.textContent=msg||'';
   el.className='status'+(msg?' show':'');
 }
-function snapshot(){
-  state.history.push(JSON.stringify(state.floors));
-  if(state.history.length>60)state.history.shift();
-  $('undoBtn').disabled=false;
-}
-function curFloor(){return state.floors[state.sel]||null;}
 function fmt(n){return n.toFixed(2);}
-
 function renderFloors(){
   var box=$('floorList');
   if(!state.floors.length){
     box.innerHTML='<p class="hint">No file yet.</p>';
   }else{
     box.innerHTML='';
-    state.floors.forEach(function(f,i){
+    state.floors.forEach(function(f){
       var a=floorAreas(f,state.scale);
       var div=document.createElement('div');
-      div.className='floor'+(i===state.sel?' sel':'')+(f.include?'':' off');
-      div.innerHTML='<div class="name"><span>'+xmlEsc(f.name)+'</span><span>Area = '+fmt(a.net)+' m²</span></div>'+
-        ((f.scaleDenom&&f.scaleDenom!==100)?
-          '<div class="nums">Scale 1:'+f.scaleDenom+'</div>':'');
+      div.className='floor'+(f.include?'':' off');
+      div.innerHTML='<div class="name"><span>'+xmlEsc(f.name+
+          (f.areaOnly?' — Area Plan':''))+'</span><span>Area = '+fmt(a.net)+' m²</span></div>'+
+        ((f.sheetName||(f.scaleDenom&&f.scaleDenom!==100))?
+          '<div class="nums">'+xmlEsc(f.sheetName||'')+
+          ((f.sheetName&&f.scaleDenom&&f.scaleDenom!==100)?' · ':'')+
+          ((f.scaleDenom&&f.scaleDenom!==100)?'Scale 1:'+f.scaleDenom:'')+
+          '</div>':'');
       var btns=document.createElement('div');btns.className='btns';
       var bInc=document.createElement('button');
       bInc.textContent=f.include?'Included ✓':'Excluded';
-      bInc.onclick=function(ev){ev.stopPropagation();snapshot();f.include=!f.include;refresh();};
+      bInc.onclick=function(){f.include=!f.include;renderFloors();};
       btns.appendChild(bInc);
-      if(f.areaPlan){
-        var bView=document.createElement('button');
-        bView.textContent=f._viewArea?'Architectural':'Area plan';
-        bView.onclick=function(ev){ev.stopPropagation();state.sel=i;state.selPoint=-1;
-          f._viewArea=!f._viewArea;fitView();refresh();};
-        btns.appendChild(bView);
-      }
       if(f.lift){
         var bLift=document.createElement('button');
         bLift.textContent=f.lift.on?'Lift out ✓':'Lift in';
-        bLift.onclick=function(ev){ev.stopPropagation();snapshot();f.lift.on=!f.lift.on;refresh();};
+        bLift.onclick=function(){f.lift.on=!f.lift.on;renderFloors();};
         btns.appendChild(bLift);
       }
       div.appendChild(btns);
-      div.onclick=function(){state.sel=i;state.selPoint=-1;fitView();refresh();};
       box.appendChild(div);
     });
   }
@@ -3892,105 +4065,7 @@ function renderFloors(){
     if(f.include)total+=floorAreas(f,state.scale).net;
   });
   $('totalLine').textContent=state.floors.length?'Total Area = '+fmt(total)+' m²':'';
-  /* Download buttons stay clickable: a dead disabled button reads
-     as "clicking does nothing". The handler explains if not ready. */
-  $('delPoint').disabled=state.selPoint<0;
-  var f=curFloor();
-  $('viewerTitle').textContent=f?('Drawing — '+f.name+' · Area = '+fmt(floorAreas(f,state.scale).net)+' m²'):'Drawing';
 }
-function fitView(){
-  var f=curFloor();if(!f||!state.doc)return;
-  var r=(f._viewArea&&f.areaPlan&&f.areaPlan.region)?f.areaPlan.region
-        :(f.region||bbox(f.pts));
-  var pad=12;
-  state.view={x0:r.x0-pad,y0:r.y0-pad,x1:r.x1+pad,y1:r.y1+pad};
-}
-function viewTransform(){
-  var rect=cv.getBoundingClientRect();
-  var dpr=window.devicePixelRatio||1;
-  if(cv.width!==Math.round(rect.width*dpr)){cv.width=Math.round(rect.width*dpr);cv.height=Math.round(rect.height*dpr);}
-  var v=state.view||{x0:0,y0:0,x1:400,y1:300};
-  var s=Math.min(cv.width/(v.x1-v.x0),cv.height/(v.y1-v.y0));
-  var ox=(cv.width-(v.x1-v.x0)*s)/2,oy=(cv.height-(v.y1-v.y0)*s)/2;
-  return{s:s,dpr:dpr,
-    toScreen:function(p){return{x:ox+(p.x-v.x0)*s,y:cv.height-(oy+(p.y-v.y0)*s)};},
-    toPaper:function(px,py){return{x:v.x0+(px*dpr-ox)/s,y:v.y0+(cv.height-py*dpr-oy)/s};}};
-}
-function draw(){
-  var t=viewTransform();
-  ctx.fillStyle='#fdfdf8';ctx.fillRect(0,0,cv.width,cv.height);
-  if(!state.doc){
-    ctx.fillStyle='#8a97a3';ctx.font=(15*t.dpr)+'px "Segoe UI",Arial';ctx.textAlign='center';
-    ctx.fillText('Upload a DWF',cv.width/2,cv.height/2);
-    return;
-  }
-  var v=state.view;
-  ctx.strokeStyle='#3c4650';ctx.lineWidth=Math.max(0.6,t.dpr*0.55);
-  ctx.beginPath();
-  var segs=state.doc.segs;
-  for(var i=0;i<segs.length;i++){var s=segs[i];
-    if(Math.max(s[0],s[2])<v.x0||Math.min(s[0],s[2])>v.x1||Math.max(s[1],s[3])<v.y0||Math.min(s[1],s[3])>v.y1)continue;
-    var a=t.toScreen({x:s[0],y:s[1]}),b=t.toScreen({x:s[2],y:s[3]});
-    ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);}
-  ctx.stroke();
-  /* Preview shows walls only — drawing text is not rendered. */
-  state.floors.forEach(function(f,fi){
-    if(!f.include&&fi!==state.sel)return;
-    ctx.beginPath();
-    f.pts.forEach(function(p,i){var s3=t.toScreen(p);if(i===0)ctx.moveTo(s3.x,s3.y);else ctx.lineTo(s3.x,s3.y);});
-    ctx.closePath();
-    ctx.fillStyle=fi===state.sel?'rgba(255,235,0,0.42)':'rgba(255,235,0,0.22)';
-    ctx.fill();
-    ctx.strokeStyle='#e8a400';ctx.lineWidth=1.6*t.dpr;ctx.stroke();
-    if(f.lift&&f.lift.on){
-      var L=f.lift,a2=t.toScreen({x:L.x0,y:L.y1}),b2=t.toScreen({x:L.x1,y:L.y0});
-      ctx.fillStyle='#ffffff';ctx.fillRect(a2.x,a2.y,b2.x-a2.x,b2.y-a2.y);
-      ctx.strokeStyle='#e8a400';ctx.lineWidth=1.2*t.dpr;
-      ctx.strokeRect(a2.x,a2.y,b2.x-a2.x,b2.y-a2.y);
-      if(fi===state.sel){
-        ctx.fillStyle='#123a5c';
-        [[L.x0,L.y0],[L.x1,L.y0],[L.x1,L.y1],[L.x0,L.y1]].forEach(function(c){
-          var p2=t.toScreen({x:c[0],y:c[1]});
-          ctx.fillRect(p2.x-4*t.dpr,p2.y-4*t.dpr,8*t.dpr,8*t.dpr);});
-      }
-    }
-    if(f.areaPlan){
-      var adx=f.areaPlan.dx,ady=f.areaPlan.dy;
-      ctx.beginPath();
-      f.pts.forEach(function(p,i){
-        var s6=t.toScreen({x:p.x+adx,y:p.y+ady});
-        if(i===0)ctx.moveTo(s6.x,s6.y);else ctx.lineTo(s6.x,s6.y);});
-      ctx.closePath();
-      ctx.fillStyle=fi===state.sel?'rgba(255,235,0,0.42)':'rgba(255,235,0,0.22)';
-      ctx.fill();
-      ctx.strokeStyle='#e8a400';ctx.lineWidth=1.6*t.dpr;ctx.stroke();
-      if(f.lift&&f.lift.on){
-        var L2=f.lift,a3=t.toScreen({x:L2.x0+adx,y:L2.y1+ady}),
-            b3=t.toScreen({x:L2.x1+adx,y:L2.y0+ady});
-        ctx.fillStyle='#ffffff';ctx.fillRect(a3.x,a3.y,b3.x-a3.x,b3.y-a3.y);
-        ctx.strokeStyle='#e8a400';ctx.lineWidth=1.2*t.dpr;
-        ctx.strokeRect(a3.x,a3.y,b3.x-a3.x,b3.y-a3.y);
-      }
-    }
-    if(fi===state.sel&&!f._viewArea){
-      f.pts.forEach(function(p,i){
-        var s4=t.toScreen(p);
-        ctx.beginPath();ctx.arc(s4.x,s4.y,(i===state.selPoint?7:5)*t.dpr,0,Math.PI*2);
-        ctx.fillStyle=i===state.selPoint?'#b3261e':'#123a5c';ctx.fill();
-        ctx.strokeStyle='#fff';ctx.lineWidth=1.5*t.dpr;ctx.stroke();
-      });
-    }
-  });
-  if(state.drawPts.length){
-    ctx.beginPath();
-    state.drawPts.forEach(function(p,i){var s5=t.toScreen(p);if(i===0)ctx.moveTo(s5.x,s5.y);else ctx.lineTo(s5.x,s5.y);});
-    ctx.strokeStyle='#b3261e';ctx.lineWidth=1.8*t.dpr;ctx.stroke();
-    state.drawPts.forEach(function(p){var s6=t.toScreen(p);
-      ctx.beginPath();ctx.arc(s6.x,s6.y,5*t.dpr,0,Math.PI*2);ctx.fillStyle='#b3261e';ctx.fill();});
-  }
-}
-function refresh(){renderFloors();draw();}
-
 async function loadFile(file){
   if(!file)return;
   state.fileName=file.name;
@@ -3998,29 +4073,19 @@ async function loadFile(file){
   try{
     var buf=await file.arrayBuffer();
     var doc=await parseDWF(buf);
-    var det=detectFloors(doc);
-    state.doc=doc;state.floors=det.floors;state.sel=0;state.selPoint=-1;state.history=[];
-    $('undoBtn').disabled=true;
+    var det=detectAllFloors(doc);
+    state.doc=doc;state.floors=det.floors;
     state.scale=det.scaleDenom;$('scaleInput').value=det.scaleDenom;
-    if(!state.floors.length){
-      var gb=null;
-      if(doc.segs.length){
-        var gpts=[];
-        doc.segs.forEach(function(sg){
-          gpts.push({x:sg[0],y:sg[1]},{x:sg[2],y:sg[3]});});
-        gb=bbox(gpts);
-      }
-      state.floors=[{key:'GROUND',name:'Ground Floor',pts:[],lift:null,
-        region:gb?{x0:gb.x0-15,y0:gb.y0-15,x1:gb.x1+15,y1:gb.y1+15}
-          :{x0:0,y0:0,x1:doc.paper.w||600,y1:doc.paper.h||300},
-        source:'draw the boundary manually',include:true,
-        scaleDenom:det.scaleDenom,
-        check:[]}];
-    }
-    fitView();refresh();
-    var total=state.floors.reduce(function(s,f){return s+(f.include?floorAreas(f,state.scale).net:0);},0);
-    setStatus('Done — '+det.floors.length+' floors · Total Area = '+fmt(total)+' m²'+
-      (det.scaleDenom!==100?' · Scale 1:'+det.scaleDenom:''));
+    renderFloors();
+    var total=state.floors.reduce(function(s,f){
+      return s+(f.include?floorAreas(f,state.scale).net:0);},0);
+    setStatus(state.floors.length?
+      'Done — '+det.floors.length+' floors'+
+      ((doc.sheets&&doc.sheets.length>1)?
+        ' on '+doc.sheets.length+' sheets':'')+
+      ' · Total Area = '+fmt(total)+' m²'+
+      (det.scaleDenom!==100?' · Scale 1:'+det.scaleDenom:''):
+      'No floor plan found in this file.');
   }catch(err){
     setStatus('Could not read this file: '+
       (err&&err.message?err.message:err));
@@ -4035,121 +4100,10 @@ $('scaleInput').addEventListener('change',function(){
   var v=parseFloat($('scaleInput').value);
   if(v>0){
     state.scale=v;
-    state.floors.forEach(function(f){
-      f.scaleDenom=v;
-      if(f.check)f.check=f.check.filter(function(c){
-        return c.indexOf('scale not found')<0;});
-    });
-    refresh();
+    state.floors.forEach(function(f){f.scaleDenom=v;});
+    renderFloors();
   }
 });
-/* A manual boundary edit is the engineer confirming the outline:
-   clear detection flags (except a missing drawing scale). */
-function confirmBoundary(f){
-  if(f&&f.check)f.check=f.check.filter(function(c){
-    return c.indexOf('scale not found')>=0;});
-}
-document.querySelectorAll('#toolbar [data-mode]').forEach(function(btn){
-  btn.addEventListener('click',function(){
-    state.mode=btn.getAttribute('data-mode');
-    document.querySelectorAll('#toolbar [data-mode]').forEach(function(b){b.classList.toggle('on',b===btn);});
-    if(state.mode!=='draw')state.drawPts=[];
-    draw();
-  });
-});
-function zoom(factor){
-  var v=state.view;if(!v)return;
-  var cx=(v.x0+v.x1)/2,cy=(v.y0+v.y1)/2,w=(v.x1-v.x0)*factor/2,h=(v.y1-v.y0)*factor/2;
-  state.view={x0:cx-w,y0:cy-h,x1:cx+w,y1:cy+h};draw();
-}
-$('zoomIn').onclick=function(){zoom(0.7);};
-$('zoomOut').onclick=function(){zoom(1.45);};
-$('fitBtn').onclick=function(){fitView();draw();};
-$('delPoint').onclick=function(){
-  var f=curFloor();
-  if(f&&state.selPoint>=0&&f.pts.length>3){snapshot();f.pts.splice(state.selPoint,1);state.selPoint=-1;confirmBoundary(f);refresh();}
-};
-$('undoBtn').onclick=function(){
-  var prev=state.history.pop();if(!prev)return;
-  state.floors=JSON.parse(prev);state.selPoint=-1;
-  $('undoBtn').disabled=!state.history.length;refresh();
-};
-function snapPoint(p){
-  if(!state.doc)return p;
-  var t=viewTransform(),threshold=9/t.dpr/t.s,best=null,bd=threshold;
-  var v=state.view;
-  for(var i=0;i<state.doc.segs.length;i++){var s=state.doc.segs[i];
-    if(s[0]<v.x0||s[0]>v.x1||s[1]<v.y0||s[1]>v.y1)continue;
-    var d=Math.hypot(s[0]-p.x,s[1]-p.y);
-    if(d<bd){bd=d;best={x:s[0],y:s[1]};}
-    d=Math.hypot(s[2]-p.x,s[3]-p.y);
-    if(d<bd){bd=d;best={x:s[2],y:s[3]};}
-  }
-  return best||p;
-}
-function pointerPaper(e){
-  var rect=cv.getBoundingClientRect();
-  return viewTransform().toPaper(e.clientX-rect.left,e.clientY-rect.top);
-}
-cv.addEventListener('pointerdown',function(e){
-  if(!state.doc)return;
-  cv.setPointerCapture(e.pointerId);
-  var p=pointerPaper(e),f=curFloor(),t=viewTransform();
-  var tol=14/t.dpr/t.s;
-  if(state.mode==='pan'||!f){state.drag={type:'pan',start:p,view:JSON.parse(JSON.stringify(state.view))};return;}
-  if(state.mode==='draw'){
-    if(state.drawPts.length>=3&&dist(p,state.drawPts[0])<tol*1.4){finishDraw();return;}
-    state.drawPts.push(snapPoint(p));draw();return;
-  }
-  if(state.mode==='add'){
-    var bestI=-1,bestD=1e18,bestP=null;
-    for(var i=0;i<f.pts.length;i++){
-      var a=f.pts[i],b=f.pts[(i+1)%f.pts.length];
-      var abx=b.x-a.x,aby=b.y-a.y,L2=abx*abx+aby*aby;
-      var tt=L2?clamp(((p.x-a.x)*abx+(p.y-a.y)*aby)/L2,0,1):0;
-      var q={x:a.x+abx*tt,y:a.y+aby*tt},d=dist(p,q);
-      if(d<bestD){bestD=d;bestI=i;bestP=q;}
-    }
-    if(bestI>=0&&bestD<tol*2.2){snapshot();f.pts.splice(bestI+1,0,bestP);state.selPoint=bestI+1;confirmBoundary(f);refresh();}
-    return;
-  }
-  /* edit */
-  if(f.lift&&f.lift.on){
-    var corners=[[f.lift.x0,f.lift.y0],[f.lift.x1,f.lift.y0],[f.lift.x1,f.lift.y1],[f.lift.x0,f.lift.y1]];
-    for(var c=0;c<4;c++)if(Math.hypot(p.x-corners[c][0],p.y-corners[c][1])<tol){
-      snapshot();state.drag={type:'lift',corner:c};return;}
-  }
-  for(var i2=0;i2<f.pts.length;i2++)
-    if(dist(p,f.pts[i2])<tol){snapshot();state.selPoint=i2;state.drag={type:'point',index:i2};refresh();return;}
-  state.selPoint=-1;
-  state.drag={type:'pan',start:p,view:JSON.parse(JSON.stringify(state.view))};
-  refresh();
-});
-cv.addEventListener('pointermove',function(e){
-  if(!state.drag||!state.doc)return;
-  var p=pointerPaper(e),f=curFloor();
-  if(state.drag.type==='pan'){
-    var dx=p.x-state.drag.start.x,dy=p.y-state.drag.start.y,v=state.drag.view;
-    state.view={x0:v.x0-dx,y0:v.y0-dy,x1:v.x1-dx,y1:v.y1-dy};draw();
-  }else if(state.drag.type==='point'&&f){
-    f.pts[state.drag.index]=snapPoint(p);confirmBoundary(f);refresh();
-  }else if(state.drag.type==='lift'&&f&&f.lift){
-    var L=f.lift,c=state.drag.corner;
-    if(c===0){L.x0=p.x;L.y0=p.y;}if(c===1){L.x1=p.x;L.y0=p.y;}
-    if(c===2){L.x1=p.x;L.y1=p.y;}if(c===3){L.x0=p.x;L.y1=p.y;}
-    refresh();
-  }
-});
-cv.addEventListener('pointerup',function(){state.drag=null;});
-cv.addEventListener('dblclick',function(){if(state.mode==='draw'&&state.drawPts.length>=3)finishDraw();});
-cv.addEventListener('wheel',function(e){e.preventDefault();zoom(e.deltaY<0?0.85:1.18);},{passive:false});
-function finishDraw(){
-  var f=curFloor();if(!f)return;
-  snapshot();f.pts=cleanPoly(state.drawPts);f.source='traced manually point to point';
-  confirmBoundary(f);
-  state.drawPts=[];state.selPoint=-1;refresh();
-  setStatus(f.name+' · Area = '+fmt(floorAreas(f,state.scale).net)+' m²');
-}
 function download(bytes,name,type){
   var blob=new Blob([bytes],{type:type});
   var url=URL.createObjectURL(blob);
@@ -4158,16 +4112,12 @@ function download(bytes,name,type){
   document.body.appendChild(a);a.click();
   setTimeout(function(){a.remove();URL.revokeObjectURL(url);},10000);
 }
-function downloadReady(){
-  if(!state.doc){setStatus('Upload a DWF first, then download.');return false;}
-  if(!state.floors.some(function(f){return f.include&&f.pts.length>=3;})){
-    setStatus('Draw the boundary first (Draw new boundary), then download.');
-    return false;
-  }
-  return true;
-}
 $('dlDwf').onclick=async function(){
-  if(!downloadReady())return;
+  if(!state.doc){setStatus('Upload a DWF first, then download.');return;}
+  if(!state.floors.some(function(f){return f.include&&f.pts.length>=3;})){
+    setStatus('No floor boundary found in this file.');
+    return;
+  }
   try{
     setStatus('Saving…');
     var res=await buildDWF(state.doc,state.floors,state.scale);
@@ -4178,19 +4128,7 @@ $('dlDwf').onclick=async function(){
     setStatus('Download failed: '+(err&&err.message?err.message:err));
   }
 };
-$('dlDxf').onclick=function(){
-  if(!downloadReady())return;
-  try{
-    var base=(state.fileName||'drawing').replace(/\.(dwf|dwfx|w2d)$/i,'');
-    download(new TextEncoder().encode(buildDXF(state.floors,state.scale,state.doc)),
-      base+'_Polyline4MEW.dxf','application/dxf');
-    setStatus('DXF downloaded ✓ — check your Downloads folder.');
-  }catch(err){
-    setStatus('Download failed: '+(err&&err.message?err.message:err));
-  }
-};
-window.addEventListener('resize',draw);
-draw();
+renderFloors();
 })();
 </script>
 </body>
