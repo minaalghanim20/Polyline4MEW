@@ -47,6 +47,12 @@ header.top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-conte
 .eng .name{font-size:20px;font-weight:800;line-height:1.15;white-space:nowrap}
 .eng .role{margin-top:3px;font-size:12px;font-weight:700;letter-spacing:1.2px;
   text-transform:uppercase;color:#c7d6e4}
+.uploadBox{margin-top:18px;background:var(--panel);border:1px solid var(--line);
+  border-radius:14px;box-shadow:var(--shadow);padding:18px;text-align:center}
+.uploadBtn{display:block;background:var(--accent);color:#231a00;font-weight:800;
+  font-size:19px;text-decoration:none;border-radius:10px;padding:15px 18px}
+.uploadBtn:hover{filter:brightness(1.05)}
+.uploadNote{color:var(--muted);margin-top:10px}
 .drop{display:block;margin-top:18px;border:2px dashed var(--navy);border-radius:14px;background:var(--panel);
   padding:20px 18px;text-align:center;cursor:pointer}
 .drop.drag{border-color:var(--accent);background:var(--chip)}
@@ -106,6 +112,11 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
       <div class="role">Dimension &middot; DWF</div>
     </div>
   </header>
+
+  <section class="uploadBox">
+    <a class="uploadBtn" href="https://github.com/minaalghanim20/Mina-files/upload/main" target="_blank" rel="noopener">Upload DWF</a>
+    <div class="uploadNote">Upload the DWF there — Muse will process it and return the file to you.</div>
+  </section>
 
   <label class="drop" id="dropZone">
     <input type="file" id="fileInput" accept=".dwf,.dwfx,.w2d,application/octet-stream">
@@ -1270,18 +1281,20 @@ function parseW2D(bytes,transform){
 /* ---- DWF package ---- */
 function findEntry(entries,href){
   if(!href)return null;
-  var norm=href.replace(/\//g,'\\');
-  var i;
-  for(i=0;i<entries.length;i++)if(entries[i].name===norm)return entries[i];
-  var normLow=norm.toLowerCase();
+  /* Match the full section path first, with either slash. A bare
+     basename fallback must never return another section's resource
+     when several sections carry files with the same basename — that
+     writes one sheet's Dimension into a different sheet. */
+  var norm=href.replace(/\\/g,'/').toLowerCase();
+  var i,matches=[];
   for(i=0;i<entries.length;i++)
-    if(entries[i].name.replace(/\//g,'\\').toLowerCase()===normLow)
+    if(entries[i].name.replace(/\\/g,'/').toLowerCase()===norm)
       return entries[i];
-  var base=norm.split('\\').pop().toLowerCase();
+  var base=norm.split('/').pop();
   for(i=0;i<entries.length;i++)
     if(entries[i].name.split(/[\\/]/).pop().toLowerCase()===base)
-      return entries[i];
-  return null;
+      matches.push(entries[i]);
+  return matches.length===1?matches[0]:null;
 }
 function attr(tag,name){
   var m=tag.match(new RegExp(name+'="([^"]*)"','i'))||
@@ -2274,9 +2287,23 @@ function detectFloors(doc){
         var sg=doc.segs[i],mx=(sg[0]+sg[2])/2,my=(sg[1]+sg[3])/2;
         if(mx>=b.x0&&mx<=b.x1&&my>=b.y0&&my<=b.y1)segCount++;
       }
-      var rooms=doc.texts.filter(function(t){
+      var roomPts=doc.texts.filter(function(t){
         return t.x>=b.x0&&t.x<=b.x1&&t.y>=b.y0&&t.y<=b.y1&&
-          isRoomText(t.text)&&pointInPoly(t,pts);}).length;
+          isRoomText(t.text)&&pointInPoly(t,pts);});
+      var rooms=roomPts.length;
+      /* A sheet frame is a near-perfect rectangle around the plan
+         AND the title block: its box is far larger than the extent
+         of the room labels inside it. Taking it as the floor
+         boundary is what drew a sheet-sized yellow rectangle.
+         A real rectangular plan hugs its room labels. */
+      if(cand.rectness>0.97&&rooms>=2){
+        var rx0=1e18,ry0=1e18,rx1=-1e18,ry1=-1e18;
+        roomPts.forEach(function(t){
+          rx0=Math.min(rx0,t.x);ry0=Math.min(ry0,t.y);
+          rx1=Math.max(rx1,t.x);ry1=Math.max(ry1,t.y);});
+        var roomArea=Math.max(1,(rx1-rx0)*(ry1-ry0));
+        if(b.w*b.h>6*roomArea)return;
+      }
       /* a plot/garden outline also takes in the garden and pool;
          the building outline contains the rooms and the external
          sitting, without garden/pool */
@@ -2287,7 +2314,7 @@ function detectFloors(doc){
         return t.x>=b.x0&&t.x<=b.x1&&t.y>=b.y0&&t.y<=b.y1&&
           isSittingText(t.text)&&pointInPoly(t,pts);}).length;
       if(segCount<8&&rooms<2)return;
-      var score=Math.min(A,60000)/100+rooms*35+Math.min(segCount,600)/6-
+      var score=Math.min(A,40000)/200+rooms*35+Math.min(segCount,600)/6-
         gardenPool*90+sittingIn*25;
       if(cand.rectness>0.985)score-=300; /* frame-like; a real
          rectangular plan still wins on its room labels */
@@ -3221,7 +3248,11 @@ function floorPlacements(floor){
       sheetIndex:floor.areaSheetPlan.sheetIndex,
       scaleDenom:floor.areaSheetPlan.scaleDenom,
       name:floor.name+' — Area Plan',
-      pts:floor.areaSheetPlan.pts,lift:floor.areaSheetPlan.lift,
+      pts:floor.areaSheetPlan.pts,
+      lift:floor.areaSheetPlan.lift?{x0:floor.areaSheetPlan.lift.x0,
+        y0:floor.areaSheetPlan.lift.y0,x1:floor.areaSheetPlan.lift.x1,
+        y1:floor.areaSheetPlan.lift.y1,
+        on:floor.lift?floor.lift.on:floor.areaSheetPlan.lift.on}:null,
       region:floor.areaSheetPlan.region});
   }
   return out;
@@ -3243,6 +3274,8 @@ function detectAllFloors(doc){
       'BASEMENT':'GROUND';
     floors.forEach(function(f){
       if(f.lift)f.lift.on=f.key!==counted;
+      if(f.areaSheetPlan&&f.areaSheetPlan.lift)
+        f.areaSheetPlan.lift.on=f.key!==counted;
     });
   }
   if(sheets.length===1){
@@ -3286,6 +3319,9 @@ function detectAllFloors(doc){
     var kx=ab.w?fb.w/ab.w:1,ky=ab.h?fb.h/ab.h:1;
     var k=(kx+ky)/2;
     if(!(k>0.05&&k<20))return true;
+    /* different x/y ratios mean this is not the same plan at another
+       scale — mapping it anyway distorts the boundary and its area */
+    if(Math.abs(kx-ky)>0.25*k)return true;
     function mapPt(p){return{x:fb.cx+(p.x-ab.cx)*k,
                               y:fb.cy+(p.y-ab.cy)*k};}
     arch.areaSheetPlan={sheetIndex:f.sheetIndex,
@@ -3544,9 +3580,9 @@ function ensureMarkup(doc){
   var enc=new TextEncoder(),dec=new TextDecoder('utf-8');
   var out={};Object.keys(doc).forEach(function(k){out[k]=doc[k];});
   out.entries=doc.entries.slice();
-  var folder=doc.descriptorEntry.name.indexOf('\\')>=0?
-    doc.descriptorEntry.name.slice(0,
-      doc.descriptorEntry.name.lastIndexOf('\\')+1):'';
+  var sepAt=Math.max(doc.descriptorEntry.name.lastIndexOf('\\'),
+    doc.descriptorEntry.name.lastIndexOf('/'));
+  var folder=sepAt>=0?doc.descriptorEntry.name.slice(0,sepAt+1):'';
   var taken={};out.entries.forEach(function(en){taken[en.name]=1;});
   function freshName(ext){
     var name;do{name=folder+newGuid()+ext;}while(taken[name]);
@@ -3617,10 +3653,18 @@ function ensureMarkup(doc){
        Design Review, which reads as "the file did nothing" */
     var mpxM=manifest.match(/<([\w.-]+):(?:Manifest|Toc)\b/);
     var mpx=mpxM?mpxM[1]+':':'';
-    var mainHref=doc.mainEntry?doc.mainEntry.name:'';
-    var secAt=mainHref?manifest.indexOf('href="'+mainHref+'"'):-1;
+    function manifestAt(name){
+      if(!name)return -1;
+      var at=manifest.indexOf('href="'+name+'"');
+      if(at<0)at=manifest.indexOf('href="'+
+        name.replace(/\\/g,'/')+'"');
+      if(at<0)at=manifest.indexOf('href="'+
+        name.replace(/\//g,'\\')+'"');
+      return at;
+    }
+    var secAt=manifestAt(doc.mainEntry?doc.mainEntry.name:'');
     if(secAt<0&&doc.descriptorEntry)
-      secAt=manifest.indexOf('href="'+doc.descriptorEntry.name+'"');
+      secAt=manifestAt(doc.descriptorEntry.name);
     var tocEnd=secAt>=0?manifest.indexOf('</'+mpx+'Toc>',secAt):-1;
     if(tocEnd<0)tocEnd=manifest.indexOf('</'+mpx+'Toc>');
     if(tocEnd>=0){
@@ -3644,6 +3688,30 @@ function ensureMarkup(doc){
    several sections accumulate into one output file. */
 async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
   var enc=new TextEncoder(),dec=new TextDecoder('utf-8');
+  /* Per-section placement guard: a Dimension is only written when
+     its boundary actually lies on this section's paper. A boundary
+     outside the sheet, larger than the sheet, or covering the whole
+     sheet frame is a detection/transform failure — writing it is
+     what produced huge yellow rectangles far above the plans.
+     Better no Dimension on that sheet than a wrong one. */
+  if(sheet.paper&&sheet.paper.w&&sheet.paper.h){
+    var gk=sheet.geomK||1,sh=sheet.coordShift||{x:0,y:0};
+    var px0=(sheet.paper.x0||0)*gk+sh.x,py0=(sheet.paper.y0||0)*gk+sh.y,
+        pw=sheet.paper.w*gk,ph=sheet.paper.h*gk;
+    placements=placements.filter(function(pl){
+      var bb=bbox(pl.pts);
+      var ix=Math.max(0,Math.min(bb.x1,px0+pw)-Math.max(bb.x0,px0)),
+          iy=Math.max(0,Math.min(bb.y1,py0+ph)-Math.max(bb.y0,py0));
+      var overlap=(ix*iy)/Math.max(1,bb.w*bb.h);
+      if(overlap<0.35)return false;
+      if(bb.w>1.15*pw||bb.h>1.15*ph)return false;
+      var rectness=polyArea(pl.pts)/Math.max(1,bb.w*bb.h);
+      if(rectness>0.97&&bb.w>0.92*pw&&bb.h>0.92*ph)return false;
+      return true;
+    });
+    if(!placements.length)
+      return{newData:{},results:[],checks:[],mainUntouched:true,removed:0};
+  }
   var doc={};Object.keys(sheet).forEach(function(k){doc[k]=sheet[k];});
   doc.entries=shared.entries;doc.manifestEntry=shared.manifestEntry;
   doc=ensureMarkup(doc);
@@ -3658,16 +3726,26 @@ async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
   var markupAff=(doc.markupRes&&(doc.markupRes.a||doc.markupRes.scaleX))?
     affineOf(doc.markupRes):{a:1e-5,b:0,c:0,d:1e-5,e:0,f:0};
   var markupAffMm=affineScale(markupAff,paperUnitFactor);
-  /* The descriptor markup transform is authoritative: Design
-     Review renders the markup stream through exactly that affine,
-     so the stream coordinates must invert it as written — never
-     rescale it by a guessed unit factor. Rescaling here while the
-     descriptor kept the old transform is what shrank the yellow
-     Dimension to a small square away from its plan. Only a
-     missing/degenerate transform is replaced, and then the
-     descriptor is rewritten to match (below). */
+  /* Design Review markup units are fixed: 1e-5 mm per markup unit,
+     no flip, no offset — that is what a Dimension drawn and saved
+     in Design Review itself carries. Some plotted files declare a
+     different markup transform per section (another scale, a Y
+     flip, an origin offset); inverting that declared transform
+     threw the yellow Dimension huge and above the plans, because
+     the Area2D points (paper inches) and the markup stream then
+     land in different places. So when a section's declared markup
+     transform is not the canonical one, canonicalise BOTH sides
+     together: stream points in canonical markup units and the
+     descriptor transform rewritten to match (below). The stream
+     fill and the editable Area2D then coincide on the plan under
+     either reading of the descriptor. */
   var markupInv=affineInvert(markupAffMm),markupTransformFixed=false;
-  if(!markupInv||!(doc.markupRes&&(doc.markupRes.a||doc.markupRes.scaleX))){
+  var canonical=Math.abs(markupAffMm.a/1e-5-1)<0.02&&
+    Math.abs(markupAffMm.d/1e-5-1)<0.02&&
+    Math.abs(markupAffMm.b)<1e-7&&Math.abs(markupAffMm.c)<1e-7&&
+    Math.abs(markupAffMm.e)<0.01&&Math.abs(markupAffMm.f)<0.01;
+  if(!markupInv||!canonical||
+     !(doc.markupRes&&(doc.markupRes.a||doc.markupRes.scaleX))){
     markupAffMm={a:1e-5,b:0,c:0,d:1e-5,e:0,f:0};
     markupInv=affineInvert(markupAffMm);
     markupTransformFixed=true;
@@ -3808,10 +3886,10 @@ async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
       '" Cloud="-1" Rotation="0." IsMarkup="true" MarkupVersion="4.1.0.0">'+
       AREA2D_FORMAT+'</Area2D>';
     var anchorE=exportPt(anchor);
-    var view=((anchorE.x-58)/paperUnitFactor).toFixed(6)+' '+
-             ((anchorE.y-14)/paperUnitFactor).toFixed(6)+' '+
-             ((anchorE.x+73)/paperUnitFactor).toFixed(6)+' '+
-             ((anchorE.y+59)/paperUnitFactor).toFixed(6);
+    /* _view is the label box in paper millimetres, as Design Review
+       itself writes it, whatever unit the paper is declared in */
+    var view=(anchorE.x-58).toFixed(6)+' '+(anchorE.y-14).toFixed(6)+' '+
+             (anchorE.x+73).toFixed(6)+' '+(anchorE.y+59).toFixed(6);
     instances+='<Instance id="__Markup_Instance_Id__'+nodeId+
       '" object="__MarkupObject__" nodes="'+nodeId+'">'+
       '<Properties id="'+propsId()+'">'+
@@ -3852,29 +3930,35 @@ async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
   newData[doc.markupPrivateEntry.name]=enc.encode(priv);
   newData[doc.objectDefEntry.name]=enc.encode(obj);
   var descriptor=doc.descriptor;
+  /* Rewrite attributes inside the exact resource tag for an entry,
+     matched by full section path (either slash), never by a bare
+     basename another section could share. */
+  function editResourceTag(desc,entryName,fn){
+    var want=entryName.replace(/\\/g,'/').toLowerCase();
+    return desc.replace(/<[\w.-]+(?::[\w.-]+)?\b[^>]*>/g,function(tag){
+      var href=attr(tag,'href');
+      if(!href||href.replace(/\\/g,'/').toLowerCase()!==want)return tag;
+      return fn(tag);
+    });
+  }
   if(markupTransformFixed&&doc.markupEntry){
-    var mBase=doc.markupEntry.name.split('\\').pop()
-      .replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
     var mScale=String(1e-5/paperUnitFactor);
     var mTransform='transform="'+mScale+' 0 0 0 0 '+mScale+
       ' 0 0 0 0 1 0 0 0 0 1"';
-    descriptor=descriptor.replace(
-      new RegExp('(<[^>]*href="[^"]*'+mBase+'"[^>]*?)transform="[^"]*"'),
-      '$1'+mTransform);
-    if(descriptor.indexOf(mTransform)<0)
-      descriptor=descriptor.replace(
-        new RegExp('(<[^>]*href="[^"]*'+mBase+'"[^>]*?)(/?>)'),
-        '$1 '+mTransform+'$2');
+    descriptor=editResourceTag(descriptor,doc.markupEntry.name,
+      function(tag){
+        if(/transform="[^"]*"/.test(tag))
+          return tag.replace(/transform="[^"]*"/,mTransform);
+        return tag.replace(/(\/?>)$/,' '+mTransform+'$1');
+      });
   }
   /* refresh size attributes in descriptor for every changed resource */
   Object.keys(newData).forEach(function(name){
-    var base=name.split('\\').pop().replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-    descriptor=descriptor.replace(
-      new RegExp('(href="[^"]*'+base+'"[^>]*size=")\\d+(")'),
-      '$1'+newData[name].length+'$2');
-    descriptor=descriptor.replace(
-      new RegExp('(size=")\\d+("[^>]*href="[^"]*'+base+'")'),
-      '$1'+newData[name].length+'$2');
+    descriptor=editResourceTag(descriptor,name,function(tag){
+      if(/size="\d+"/.test(tag))
+        return tag.replace(/size="\d+"/,'size="'+newData[name].length+'"');
+      return tag.replace(/(\/?>)$/,' size="'+newData[name].length+'"$1');
+    });
   });
   newData[doc.descriptorEntry.name]=enc.encode(descriptor);
 
