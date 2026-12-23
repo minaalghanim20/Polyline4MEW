@@ -120,7 +120,7 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
     <div class="totalLine" id="totalLine"></div>
     <div class="scaleRow">
       <span>Scale 1 : </span>
-      <input type="number" id="scaleInput" value="100" min="1" step="1" aria-label="Scale denominator">
+      <input type="number" id="scaleInput" min="1" step="any" aria-label="Scale denominator">
     </div>
     <div class="downloads">
       <button class="accent" id="dlDwf">Download DWF</button>
@@ -132,7 +132,7 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
     <ul class="rules">
       <li><b>Both plans, same area</b> — architectural + area-calculation.</li>
       <li><b>Internal building area included</b> — outer wall face.</li>
-      <li><b>External sitting always included;</b> garden, pool &amp; external areas excluded.</li>
+      <li><b>Enclosed living area included;</b> outdoor sitting, courtyards, gardens, pools and other open areas excluded.</li>
       <li><b>Lift once</b> (basement, else ground). <b>Editable Dimension only.</b></li>
     </ul>
   </section>
@@ -143,11 +143,60 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
 <script>
 (function(){
 'use strict';
+/* Inline W2D inflater: pako 2.1.0 (license below); WHIP dictionary generator adapted from ezdwf (license below).
+
+(The MIT License)
+
+Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+MIT License
+
+Copyright (c) 2026 neka-nat
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+*/
+var WhipZlib=(()=>{var C=(t,f)=>()=>(f||t((f={exports:{}}).exports,f),f.exports);var ne=C((It,ie)=>{"use strict";var Je=(t,f,e,o)=>{let c=t&65535|0,i=t>>>16&65535|0,h=0;for(;e!==0;){h=e>2e3?2e3:e,e-=h;do c=c+f[o++]|0,i=i+c|0;while(--h);c%=65521,i%=65521}return c|i<<16|0};ie.exports=Je});var fe=C((Nt,ae)=>{"use strict";var Qe=()=>{let t,f=[];for(var e=0;e<256;e++){t=e;for(var o=0;o<8;o++)t=t&1?3988292384^t>>>1:t>>>1;f[e]=t}return f},$e=new Uint32Array(Qe()),et=(t,f,e,o)=>{let c=$e,i=o+e;t^=-1;for(let h=o;h<i;h++)t=t>>>8^c[(t^f[h])&255];return t^-1};ae.exports=et});var le=C((Rt,oe)=>{"use strict";oe.exports=function(f,e){let o,c,i,h,l,k,n,a,T,w,s,u,D,E,x,v,_,r,S,I,d,m,p,b,g=f.state;o=f.next_in,p=f.input,c=o+(f.avail_in-5),i=f.next_out,b=f.output,h=i-(e-f.avail_out),l=i+(f.avail_out-257),k=g.dmax,n=g.wsize,a=g.whave,T=g.wnext,w=g.window,s=g.hold,u=g.bits,D=g.lencode,E=g.distcode,x=(1<<g.lenbits)-1,v=(1<<g.distbits)-1;e:do{u<15&&(s+=p[o++]<<u,u+=8,s+=p[o++]<<u,u+=8),_=D[s&x];t:for(;;){if(r=_>>>24,s>>>=r,u-=r,r=_>>>16&255,r===0)b[i++]=_&65535;else if(r&16){S=_&65535,r&=15,r&&(u<r&&(s+=p[o++]<<u,u+=8),S+=s&(1<<r)-1,s>>>=r,u-=r),u<15&&(s+=p[o++]<<u,u+=8,s+=p[o++]<<u,u+=8),_=E[s&v];i:for(;;){if(r=_>>>24,s>>>=r,u-=r,r=_>>>16&255,r&16){if(I=_&65535,r&=15,u<r&&(s+=p[o++]<<u,u+=8,u<r&&(s+=p[o++]<<u,u+=8)),I+=s&(1<<r)-1,I>k){f.msg="invalid distance too far back",g.mode=16209;break e}if(s>>>=r,u-=r,r=i-h,I>r){if(r=I-r,r>a&&g.sane){f.msg="invalid distance too far back",g.mode=16209;break e}if(d=0,m=w,T===0){if(d+=n-r,r<S){S-=r;do b[i++]=w[d++];while(--r);d=i-I,m=b}}else if(T<r){if(d+=n+T-r,r-=T,r<S){S-=r;do b[i++]=w[d++];while(--r);if(d=0,T<S){r=T,S-=r;do b[i++]=w[d++];while(--r);d=i-I,m=b}}}else if(d+=T-r,r<S){S-=r;do b[i++]=w[d++];while(--r);d=i-I,m=b}for(;S>2;)b[i++]=m[d++],b[i++]=m[d++],b[i++]=m[d++],S-=3;S&&(b[i++]=m[d++],S>1&&(b[i++]=m[d++]))}else{d=i-I;do b[i++]=b[d++],b[i++]=b[d++],b[i++]=b[d++],S-=3;while(S>2);S&&(b[i++]=b[d++],S>1&&(b[i++]=b[d++]))}}else if((r&64)===0){_=E[(_&65535)+(s&(1<<r)-1)];continue i}else{f.msg="invalid distance code",g.mode=16209;break e}break}}else if((r&64)===0){_=D[(_&65535)+(s&(1<<r)-1)];continue t}else if(r&32){g.mode=16191;break e}else{f.msg="invalid literal/length code",g.mode=16209;break e}break}}while(o<c&&i<l);S=u>>3,o-=S,u-=S<<3,s&=(1<<u)-1,f.next_in=o,f.next_out=i,f.avail_in=o<c?5+(c-o):5-(o-c),f.avail_out=i<l?257+(l-i):257-(i-l),g.hold=s,g.bits=u}});var re=C((Lt,se)=>{"use strict";var tt=new Uint16Array([3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258,0,0]),it=new Uint8Array([16,16,16,16,16,16,16,16,17,17,17,17,18,18,18,18,19,19,19,19,20,20,20,20,21,21,21,21,16,72,78]),nt=new Uint16Array([1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577,0,0]),at=new Uint8Array([16,16,16,16,17,17,18,18,19,19,20,20,21,21,22,22,23,23,24,24,25,25,26,26,27,27,28,28,29,29,64,64]),ft=(t,f,e,o,c,i,h,l)=>{let k=l.bits,n=0,a=0,T=0,w=0,s=0,u=0,D=0,E=0,x=0,v=0,_,r,S,I,d,m=null,p,b=new Uint16Array(16),g=new Uint16Array(16),y=null,te,F,H;for(n=0;n<=15;n++)b[n]=0;for(a=0;a<o;a++)b[f[e+a]]++;for(s=k,w=15;w>=1&&b[w]===0;w--);if(s>w&&(s=w),w===0)return c[i++]=1<<24|64<<16|0,c[i++]=1<<24|64<<16|0,l.bits=1,0;for(T=1;T<w&&b[T]===0;T++);for(s<T&&(s=T),E=1,n=1;n<=15;n++)if(E<<=1,E-=b[n],E<0)return-1;if(E>0&&(t===0||w!==1))return-1;for(g[1]=0,n=1;n<15;n++)g[n+1]=g[n]+b[n];for(a=0;a<o;a++)f[e+a]!==0&&(h[g[f[e+a]]++]=a);if(t===0?(m=y=h,p=20):t===1?(m=tt,y=it,p=257):(m=nt,y=at,p=0),v=0,a=0,n=T,d=i,u=s,D=0,S=-1,x=1<<s,I=x-1,t===1&&x>852||t===2&&x>592)return 1;for(;;){te=n-D,h[a]+1<p?(F=0,H=h[a]):h[a]>=p?(F=y[h[a]-p],H=m[h[a]-p]):(F=96,H=0),_=1<<n-D,r=1<<u,T=r;do r-=_,c[d+(v>>D)+r]=te<<24|F<<16|H|0;while(r!==0);for(_=1<<n-1;v&_;)_>>=1;if(_!==0?(v&=_-1,v+=_):v=0,a++,--b[n]===0){if(n===w)break;n=f[e+h[a]]}if(n>s&&(v&I)!==S){for(D===0&&(D=s),d+=T,u=n-D,E=1<<u;u+D<w&&(E-=b[u+D],!(E<=0));)u++,E<<=1;if(x+=1<<u,t===1&&x>852||t===2&&x>592)return 1;S=v&I,c[S]=s<<24|u<<16|d-i|0}}return v!==0&&(c[d+v]=n-D<<24|64<<16|0),l.bits=s,0};se.exports=ft});var de=C((Ot,ce)=>{"use strict";ce.exports={Z_NO_FLUSH:0,Z_PARTIAL_FLUSH:1,Z_SYNC_FLUSH:2,Z_FULL_FLUSH:3,Z_FINISH:4,Z_BLOCK:5,Z_TREES:6,Z_OK:0,Z_STREAM_END:1,Z_NEED_DICT:2,Z_ERRNO:-1,Z_STREAM_ERROR:-2,Z_DATA_ERROR:-3,Z_MEM_ERROR:-4,Z_BUF_ERROR:-5,Z_NO_COMPRESSION:0,Z_BEST_SPEED:1,Z_BEST_COMPRESSION:9,Z_DEFAULT_COMPRESSION:-1,Z_FILTERED:1,Z_HUFFMAN_ONLY:2,Z_RLE:3,Z_FIXED:4,Z_DEFAULT_STRATEGY:0,Z_BINARY:0,Z_TEXT:1,Z_UNKNOWN:2,Z_DEFLATED:8}});var Ke=C((Ct,R)=>{"use strict";var Q=ne(),L=fe(),ot=le(),M=re(),lt=0,Me=1,Fe=2,{Z_FINISH:he,Z_BLOCK:st,Z_TREES:z,Z_OK:Z,Z_STREAM_END:rt,Z_NEED_DICT:ct,Z_STREAM_ERROR:N,Z_DATA_ERROR:He,Z_MEM_ERROR:$,Z_BUF_ERROR:dt,Z_DEFLATED:ue}=de(),X=16180,be=16181,we=16182,xe=16183,ke=16184,_e=16185,ge=16186,Ee=16187,pe=16188,Se=16189,G=16190,O=16191,W=16192,ve=16193,q=16194,me=16195,Ae=16196,Te=16197,De=16198,B=16199,P=16200,Ie=16201,Ne=16202,Re=16203,Le=16204,Oe=16205,j=16206,Ce=16207,ye=16208,A=16209,ee=16210,ze=16211,ht=852,ut=592,bt=15,wt=bt,Ze=t=>(t>>>24&255)+(t>>>8&65280)+((t&65280)<<8)+((t&255)<<24);function xt(){this.strm=null,this.mode=0,this.last=!1,this.wrap=0,this.havedict=!1,this.flags=0,this.dmax=0,this.check=0,this.total=0,this.head=null,this.wbits=0,this.wsize=0,this.whave=0,this.wnext=0,this.window=null,this.hold=0,this.bits=0,this.length=0,this.offset=0,this.extra=0,this.lencode=null,this.distcode=null,this.lenbits=0,this.distbits=0,this.ncode=0,this.nlen=0,this.ndist=0,this.have=0,this.next=null,this.lens=new Uint16Array(320),this.work=new Uint16Array(288),this.lendyn=null,this.distdyn=null,this.sane=0,this.back=0,this.was=0}var U=t=>{if(!t)return 1;let f=t.state;return!f||f.strm!==t||f.mode<X||f.mode>ze?1:0},Be=t=>{if(U(t))return N;let f=t.state;return t.total_in=t.total_out=f.total=0,t.msg="",f.wrap&&(t.adler=f.wrap&1),f.mode=X,f.last=0,f.havedict=0,f.flags=-1,f.dmax=32768,f.head=null,f.hold=0,f.bits=0,f.lencode=f.lendyn=new Int32Array(ht),f.distcode=f.distdyn=new Int32Array(ut),f.sane=1,f.back=-1,Z},Pe=t=>{if(U(t))return N;let f=t.state;return f.wsize=0,f.whave=0,f.wnext=0,Be(t)},Ge=(t,f)=>{let e;if(U(t))return N;let o=t.state;return f<0?(e=0,f=-f):(e=(f>>4)+5,f<48&&(f&=15)),f&&(f<8||f>15)?N:(o.window!==null&&o.wbits!==f&&(o.window=null),o.wrap=e,o.wbits=f,Pe(t))},Xe=(t,f)=>{if(!t)return N;let e=new xt;t.state=e,e.strm=t,e.window=null,e.mode=X;let o=Ge(t,f);return o!==Z&&(t.state=null),o},kt=t=>Xe(t,wt),Ue=!0,V,J,_t=t=>{if(Ue){V=new Int32Array(512),J=new Int32Array(32);let f=0;for(;f<144;)t.lens[f++]=8;for(;f<256;)t.lens[f++]=9;for(;f<280;)t.lens[f++]=7;for(;f<288;)t.lens[f++]=8;for(M(Me,t.lens,0,288,V,0,t.work,{bits:9}),f=0;f<32;)t.lens[f++]=5;M(Fe,t.lens,0,32,J,0,t.work,{bits:5}),Ue=!1}t.lencode=V,t.lenbits=9,t.distcode=J,t.distbits=5},Ye=(t,f,e,o)=>{let c,i=t.state;return i.window===null&&(i.wsize=1<<i.wbits,i.wnext=0,i.whave=0,i.window=new Uint8Array(i.wsize)),o>=i.wsize?(i.window.set(f.subarray(e-i.wsize,e),0),i.wnext=0,i.whave=i.wsize):(c=i.wsize-i.wnext,c>o&&(c=o),i.window.set(f.subarray(e-o,e-o+c),i.wnext),o-=c,o?(i.window.set(f.subarray(e-o,e),0),i.wnext=o,i.whave=i.wsize):(i.wnext+=c,i.wnext===i.wsize&&(i.wnext=0),i.whave<i.wsize&&(i.whave+=c))),0},gt=(t,f)=>{let e,o,c,i,h,l,k,n,a,T,w,s,u,D,E=0,x,v,_,r,S,I,d,m,p=new Uint8Array(4),b,g,y=new Uint8Array([16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]);if(U(t)||!t.output||!t.input&&t.avail_in!==0)return N;e=t.state,e.mode===O&&(e.mode=W),h=t.next_out,c=t.output,k=t.avail_out,i=t.next_in,o=t.input,l=t.avail_in,n=e.hold,a=e.bits,T=l,w=k,m=Z;e:for(;;)switch(e.mode){case X:if(e.wrap===0){e.mode=W;break}for(;a<16;){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}if(e.wrap&2&&n===35615){e.wbits===0&&(e.wbits=15),e.check=0,p[0]=n&255,p[1]=n>>>8&255,e.check=L(e.check,p,2,0),n=0,a=0,e.mode=be;break}if(e.head&&(e.head.done=!1),!(e.wrap&1)||(((n&255)<<8)+(n>>8))%31){t.msg="incorrect header check",e.mode=A;break}if((n&15)!==ue){t.msg="unknown compression method",e.mode=A;break}if(n>>>=4,a-=4,d=(n&15)+8,e.wbits===0&&(e.wbits=d),d>15||d>e.wbits){t.msg="invalid window size",e.mode=A;break}e.dmax=1<<e.wbits,e.flags=0,t.adler=e.check=1,e.mode=n&512?Se:O,n=0,a=0;break;case be:for(;a<16;){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}if(e.flags=n,(e.flags&255)!==ue){t.msg="unknown compression method",e.mode=A;break}if(e.flags&57344){t.msg="unknown header flags set",e.mode=A;break}e.head&&(e.head.text=n>>8&1),e.flags&512&&e.wrap&4&&(p[0]=n&255,p[1]=n>>>8&255,e.check=L(e.check,p,2,0)),n=0,a=0,e.mode=we;case we:for(;a<32;){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}e.head&&(e.head.time=n),e.flags&512&&e.wrap&4&&(p[0]=n&255,p[1]=n>>>8&255,p[2]=n>>>16&255,p[3]=n>>>24&255,e.check=L(e.check,p,4,0)),n=0,a=0,e.mode=xe;case xe:for(;a<16;){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}e.head&&(e.head.xflags=n&255,e.head.os=n>>8),e.flags&512&&e.wrap&4&&(p[0]=n&255,p[1]=n>>>8&255,e.check=L(e.check,p,2,0)),n=0,a=0,e.mode=ke;case ke:if(e.flags&1024){for(;a<16;){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}e.length=n,e.head&&(e.head.extra_len=n),e.flags&512&&e.wrap&4&&(p[0]=n&255,p[1]=n>>>8&255,e.check=L(e.check,p,2,0)),n=0,a=0}else e.head&&(e.head.extra=null);e.mode=_e;case _e:if(e.flags&1024&&(s=e.length,s>l&&(s=l),s&&(e.head&&(d=e.head.extra_len-e.length,e.head.extra||(e.head.extra=new Uint8Array(e.head.extra_len)),e.head.extra.set(o.subarray(i,i+s),d)),e.flags&512&&e.wrap&4&&(e.check=L(e.check,o,s,i)),l-=s,i+=s,e.length-=s),e.length))break e;e.length=0,e.mode=ge;case ge:if(e.flags&2048){if(l===0)break e;s=0;do d=o[i+s++],e.head&&d&&e.length<65536&&(e.head.name+=String.fromCharCode(d));while(d&&s<l);if(e.flags&512&&e.wrap&4&&(e.check=L(e.check,o,s,i)),l-=s,i+=s,d)break e}else e.head&&(e.head.name=null);e.length=0,e.mode=Ee;case Ee:if(e.flags&4096){if(l===0)break e;s=0;do d=o[i+s++],e.head&&d&&e.length<65536&&(e.head.comment+=String.fromCharCode(d));while(d&&s<l);if(e.flags&512&&e.wrap&4&&(e.check=L(e.check,o,s,i)),l-=s,i+=s,d)break e}else e.head&&(e.head.comment=null);e.mode=pe;case pe:if(e.flags&512){for(;a<16;){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}if(e.wrap&4&&n!==(e.check&65535)){t.msg="header crc mismatch",e.mode=A;break}n=0,a=0}e.head&&(e.head.hcrc=e.flags>>9&1,e.head.done=!0),t.adler=e.check=0,e.mode=O;break;case Se:for(;a<32;){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}t.adler=e.check=Ze(n),n=0,a=0,e.mode=G;case G:if(e.havedict===0)return t.next_out=h,t.avail_out=k,t.next_in=i,t.avail_in=l,e.hold=n,e.bits=a,ct;t.adler=e.check=1,e.mode=O;case O:if(f===st||f===z)break e;case W:if(e.last){n>>>=a&7,a-=a&7,e.mode=j;break}for(;a<3;){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}switch(e.last=n&1,n>>>=1,a-=1,n&3){case 0:e.mode=ve;break;case 1:if(_t(e),e.mode=B,f===z){n>>>=2,a-=2;break e}break;case 2:e.mode=Ae;break;case 3:t.msg="invalid block type",e.mode=A}n>>>=2,a-=2;break;case ve:for(n>>>=a&7,a-=a&7;a<32;){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}if((n&65535)!==(n>>>16^65535)){t.msg="invalid stored block lengths",e.mode=A;break}if(e.length=n&65535,n=0,a=0,e.mode=q,f===z)break e;case q:e.mode=me;case me:if(s=e.length,s){if(s>l&&(s=l),s>k&&(s=k),s===0)break e;c.set(o.subarray(i,i+s),h),l-=s,i+=s,k-=s,h+=s,e.length-=s;break}e.mode=O;break;case Ae:for(;a<14;){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}if(e.nlen=(n&31)+257,n>>>=5,a-=5,e.ndist=(n&31)+1,n>>>=5,a-=5,e.ncode=(n&15)+4,n>>>=4,a-=4,e.nlen>286||e.ndist>30){t.msg="too many length or distance symbols",e.mode=A;break}e.have=0,e.mode=Te;case Te:for(;e.have<e.ncode;){for(;a<3;){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}e.lens[y[e.have++]]=n&7,n>>>=3,a-=3}for(;e.have<19;)e.lens[y[e.have++]]=0;if(e.lencode=e.lendyn,e.lenbits=7,b={bits:e.lenbits},m=M(lt,e.lens,0,19,e.lencode,0,e.work,b),e.lenbits=b.bits,m){t.msg="invalid code lengths set",e.mode=A;break}e.have=0,e.mode=De;case De:for(;e.have<e.nlen+e.ndist;){for(;E=e.lencode[n&(1<<e.lenbits)-1],x=E>>>24,v=E>>>16&255,_=E&65535,!(x<=a);){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}if(_<16)n>>>=x,a-=x,e.lens[e.have++]=_;else{if(_===16){for(g=x+2;a<g;){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}if(n>>>=x,a-=x,e.have===0){t.msg="invalid bit length repeat",e.mode=A;break}d=e.lens[e.have-1],s=3+(n&3),n>>>=2,a-=2}else if(_===17){for(g=x+3;a<g;){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}n>>>=x,a-=x,d=0,s=3+(n&7),n>>>=3,a-=3}else{for(g=x+7;a<g;){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}n>>>=x,a-=x,d=0,s=11+(n&127),n>>>=7,a-=7}if(e.have+s>e.nlen+e.ndist){t.msg="invalid bit length repeat",e.mode=A;break}for(;s--;)e.lens[e.have++]=d}}if(e.mode===A)break;if(e.lens[256]===0){t.msg="invalid code -- missing end-of-block",e.mode=A;break}if(e.lenbits=9,b={bits:e.lenbits},m=M(Me,e.lens,0,e.nlen,e.lencode,0,e.work,b),e.lenbits=b.bits,m){t.msg="invalid literal/lengths set",e.mode=A;break}if(e.distbits=6,e.distcode=e.distdyn,b={bits:e.distbits},m=M(Fe,e.lens,e.nlen,e.ndist,e.distcode,0,e.work,b),e.distbits=b.bits,m){t.msg="invalid distances set",e.mode=A;break}if(e.mode=B,f===z)break e;case B:e.mode=P;case P:if(l>=6&&k>=258){t.next_out=h,t.avail_out=k,t.next_in=i,t.avail_in=l,e.hold=n,e.bits=a,ot(t,w),h=t.next_out,c=t.output,k=t.avail_out,i=t.next_in,o=t.input,l=t.avail_in,n=e.hold,a=e.bits,e.mode===O&&(e.back=-1);break}for(e.back=0;E=e.lencode[n&(1<<e.lenbits)-1],x=E>>>24,v=E>>>16&255,_=E&65535,!(x<=a);){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}if(v&&(v&240)===0){for(r=x,S=v,I=_;E=e.lencode[I+((n&(1<<r+S)-1)>>r)],x=E>>>24,v=E>>>16&255,_=E&65535,!(r+x<=a);){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}n>>>=r,a-=r,e.back+=r}if(n>>>=x,a-=x,e.back+=x,e.length=_,v===0){e.mode=Oe;break}if(v&32){e.back=-1,e.mode=O;break}if(v&64){t.msg="invalid literal/length code",e.mode=A;break}e.extra=v&15,e.mode=Ie;case Ie:if(e.extra){for(g=e.extra;a<g;){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}e.length+=n&(1<<e.extra)-1,n>>>=e.extra,a-=e.extra,e.back+=e.extra}e.was=e.length,e.mode=Ne;case Ne:for(;E=e.distcode[n&(1<<e.distbits)-1],x=E>>>24,v=E>>>16&255,_=E&65535,!(x<=a);){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}if((v&240)===0){for(r=x,S=v,I=_;E=e.distcode[I+((n&(1<<r+S)-1)>>r)],x=E>>>24,v=E>>>16&255,_=E&65535,!(r+x<=a);){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}n>>>=r,a-=r,e.back+=r}if(n>>>=x,a-=x,e.back+=x,v&64){t.msg="invalid distance code",e.mode=A;break}e.offset=_,e.extra=v&15,e.mode=Re;case Re:if(e.extra){for(g=e.extra;a<g;){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}e.offset+=n&(1<<e.extra)-1,n>>>=e.extra,a-=e.extra,e.back+=e.extra}if(e.offset>e.dmax){t.msg="invalid distance too far back",e.mode=A;break}e.mode=Le;case Le:if(k===0)break e;if(s=w-k,e.offset>s){if(s=e.offset-s,s>e.whave&&e.sane){t.msg="invalid distance too far back",e.mode=A;break}s>e.wnext?(s-=e.wnext,u=e.wsize-s):u=e.wnext-s,s>e.length&&(s=e.length),D=e.window}else D=c,u=h-e.offset,s=e.length;s>k&&(s=k),k-=s,e.length-=s;do c[h++]=D[u++];while(--s);e.length===0&&(e.mode=P);break;case Oe:if(k===0)break e;c[h++]=e.length,k--,e.mode=P;break;case j:if(e.wrap){for(;a<32;){if(l===0)break e;l--,n|=o[i++]<<a,a+=8}if(w-=k,t.total_out+=w,e.total+=w,e.wrap&4&&w&&(t.adler=e.check=e.flags?L(e.check,c,w,h-w):Q(e.check,c,w,h-w)),w=k,e.wrap&4&&(e.flags?n:Ze(n))!==e.check){t.msg="incorrect data check",e.mode=A;break}n=0,a=0}e.mode=Ce;case Ce:if(e.wrap&&e.flags){for(;a<32;){if(l===0)break e;l--,n+=o[i++]<<a,a+=8}if(e.wrap&4&&n!==(e.total&4294967295)){t.msg="incorrect length check",e.mode=A;break}n=0,a=0}e.mode=ye;case ye:m=rt;break e;case A:m=He;break e;case ee:return $;case ze:default:return N}return t.next_out=h,t.avail_out=k,t.next_in=i,t.avail_in=l,e.hold=n,e.bits=a,(e.wsize||w!==t.avail_out&&e.mode<A&&(e.mode<j||f!==he))&&Ye(t,t.output,t.next_out,w-t.avail_out)?(e.mode=ee,$):(T-=t.avail_in,w-=t.avail_out,t.total_in+=T,t.total_out+=w,e.total+=w,e.wrap&4&&w&&(t.adler=e.check=e.flags?L(e.check,c,w,t.next_out-w):Q(e.check,c,w,t.next_out-w)),t.data_type=e.bits+(e.last?64:0)+(e.mode===O?128:0)+(e.mode===B||e.mode===q?256:0),(T===0&&w===0||f===he)&&m===Z&&(m=dt),m)},Et=t=>{if(U(t))return N;let f=t.state;return f.window&&(f.window=null),t.state=null,Z},pt=(t,f)=>{if(U(t))return N;let e=t.state;return(e.wrap&2)===0?N:(e.head=f,f.done=!1,Z)},St=(t,f)=>{let e=f.length,o,c,i;return U(t)||(o=t.state,o.wrap!==0&&o.mode!==G)?N:o.mode===G&&(c=1,c=Q(c,f,e,0),c!==o.check)?He:(i=Ye(t,f,e,e),i?(o.mode=ee,$):(o.havedict=1,Z))};R.exports.inflateReset=Pe;R.exports.inflateReset2=Ge;R.exports.inflateResetKeep=Be;R.exports.inflateInit=kt;R.exports.inflateInit2=Xe;R.exports.inflate=gt;R.exports.inflateEnd=Et;R.exports.inflateGetHeader=pt;R.exports.inflateSetDictionary=St;R.exports.inflateInfo="pako inflate (from Nodeca project)"});var qe=C((yt,We)=>{"use strict";function vt(){this.input=null,this.next_in=0,this.avail_in=0,this.total_in=0,this.output=null,this.next_out=0,this.avail_out=0,this.total_out=0,this.msg="",this.state=null,this.data_type=2,this.adler=0}We.exports=vt});var Tt=C((Zt,Ve)=>{var Y=Ke(),mt=qe(),K;function je(){if(K)return K;let t=[];function f(i){for(let h of i)t.push(h.charCodeAt(0))}function e(i,h,l){t.push(i,h,l,255)}f("(DashPattern (LineStyle (Copyright (Keywords (Viewport (CodePage "),t.push(123,4,4,0,0,1,0,0);for(let i of[[0,0,0],[0,0,128],[0,128,0],[0,128,128],[128,0,0],[128,0,128],[128,128,0],[192,192,192],[192,220,192],[240,202,166]])e(...i);for(let i=0;i<=255;i+=51)for(let h=0;h<=255;h+=51)for(let l=0;l<=255;l+=51)e(l,h,i);for(let i of[0,13,26,40,53,67,80,93,107,120,134,147,161,174,187,201,214,228,241,255])e(i,i,i);for(let i of[[240,251,255],[164,160,160],[128,128,128],[0,0,255],[0,255,0],[0,255,255],[255,0,0],[255,0,255],[255,255,0],[255,255,255]])e(...i);for(let i of["NamedView","Author","Background","Bezier","Bounds","Clip","Color","ColorMap","Comment","Created","Creator","Description","DrawingInfo"])f("("+i+" ");f(")(Embed 'image/vnd.dwg;' 'AutoCAD-r13' 'unknown.dwg' '')");for(let i of["View","Gouraud","Image","Layer","LineCap","LineJoin","LinePattern","LineWeight","Modified","Projection","Scale","SourceCreated","SourceFilename","SourceModified","Text"])f("("+i+" ");f("(URL 'http://www.com')'ftp://ftp.");let o=Array(5).fill(0);function c(i,h){if(i>4){if(4%h===0)for(let k=1;k<=h;k++)t.push(48+o[k]);return}let l=o[i-h];for(let k=l;k<10;k++)o[i]=k,c(i+1,k===l?h:i)}return c(1,1),t.push(48,48,48,123,4,4,0,0,1,0,0,255),K=Uint8Array.from(t),K}function At(t,f){let e=new mt,o=[];Y.inflateInit2(e,15),e.input=t,e.avail_in=t.length;let c=0;try{for(;;){if(c>=f)throw new Error("Compressed drawing exceeds the read limit.");let l=e.next_in;e.output=new Uint8Array(Math.min(65536,f-c)),e.next_out=0,e.avail_out=e.output.length;let k=Y.inflate(e,0);if(k===2){if(e.adler>>>0!==1555830201||Y.inflateSetDictionary(e,je())!==0)throw new Error("Unsupported W2D compression dictionary.");continue}if(k!==0&&k!==1)throw new Error("Invalid compressed W2D stream.");if(e.next_out&&(o.push(e.output.subarray(0,e.next_out)),c+=e.next_out),k===1)break;if(l===e.next_in&&!e.next_out)throw new Error("Incomplete compressed W2D stream.")}let i=new Uint8Array(c),h=0;for(let l of o)i.set(l,h),h+=l.length;return{bytes:i,consumed:e.next_in}}finally{Y.inflateEnd(e)}}Ve.exports={expand:At,getDictionary:je}});return Tt();})();
+
 /* ============================ core (pure) ============================ */
 function $(id){return typeof document!=='undefined'?document.getElementById(id):null;}
 function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
 function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
-function polyArea(pts){var s=0;for(var i=0;i<pts.length;i++){var p=pts[i],q=pts[(i+1)%pts.length];s+=p.x*q.y-q.x*p.y;}return Math.abs(s)/2;}
+function polyArea(pts){return Math.abs(signedArea(pts));}
 function bbox(pts){var x0=1e18,y0=1e18,x1=-1e18,y1=-1e18;pts.forEach(function(p){x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y);});return{x0:x0,y0:y0,x1:x1,y1:y1,w:x1-x0,h:y1-y0,cx:(x0+x1)/2,cy:(y0+y1)/2};}
 function pointInPoly(p,pts){var inside=false;for(var i=0,j=pts.length-1;i<pts.length;j=i++){var a=pts[i],b=pts[j];
   if(((a.y>p.y)!==(b.y>p.y))&&(p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x))inside=!inside;}return inside;}
@@ -160,7 +209,7 @@ function cleanPoly(pts){
     for(var i=0;i<out.length;i++){var a=out[(i+out.length-1)%out.length],b=out[i],c=out[(i+1)%out.length];
       var cr=Math.abs((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x));
       var dot=(b.x-a.x)*(c.x-b.x)+(b.y-a.y)*(c.y-b.y);
-      if(cr<0.6&&dot>=0){out.splice(i,1);changed=true;break;}}}
+      if((cr<0.6&&dot>=0)||cr<1e-8){out.splice(i,1);changed=true;break;}}}
   return out;
 }
 /* Snap shallow outward steps back to the outer wall face: a long boundary
@@ -342,21 +391,26 @@ function textMatches(s,re){
   for(var i=0;i<vs.length;i++)if(re.test(vs[i]))return true;
   return false;
 }
-var RE_SITTING=/\bSITTING\b|جلسه/;
+var RE_EXTERNAL_SITTING=/\b(?:EXTERNAL|OUTDOOR|OUTSIDE|OPEN[- ]AIR)\s+SITTING\b|\bSITTING\b.{0,16}\b(?:EXTERNAL|OUTDOOR|OUTSIDE)\b|(?:الجلسه|جلسه|جلوس)\s+(?:الخارجيه|خارجيه|الخارجي|خارجي)|(?:الخارجيه|خارجيه)\s+(?:الجلسه|جلسه)/;
 var RE_POOL=/SWIMMING POOL|\bPOOL\b|مسبح|سباحه/;
 var RE_GARDEN=/\bGARDEN\b|حديقه/;
-var RE_TERRACE=/\bTERRACE\b|تراس|شرفه/;
+var RE_TERRACE=/\b(TERRACE|BALCONY|COURTYARD|OPEN TO SKY)\b|تراس|شرفه|بلكونه|حوش|فناء|مكشوف/;
+var RE_OPEN_ROOF=/^\s*(?:ROOF|ROOF TERRACE|UNENCLOSED ROOF|OPEN ROOF|سطح|السطح|سطح مكشوف)\s*$/;
+var RE_VOID=/\b(OPEN TO (BELOW|LOWER)|DOUBLE[- ]HEIGHT VOID|STAIR VOID|FLOOR VOID|VOID ABOVE)\b|مفتوح (علي|على) (الدور|الطابق) (الاسفل|السفلي)|فراغ (فوق|السلم|الدرج)|فراغ ارتفاع مزدوج/;
 var RE_LIFT=/\b(LIFT|ELEVATOR)\b|مصعد/;
 var RE_STAIR=/\b(STAIR|STAIRS|UP)\b|درج|سلم/;
 var RE_WC=/\b(W\.?C\.?|BATH|TOILET)\b|حمام|مرحاض|دوره مياه/;
-var RE_ROOM=/(LIVING|BED|KITCHEN|BATH|LIFT|HALL|ROOM|MAJLIS|SITTING|DINING|مجلس|صاله|غرفه|نوم|مطبخ|حمام|مصعد|مدخل|معيشه|طعام|موزع|درج|سلم|جلسه|مخزن|غسيل|مكتب|استقبال|ضيوف|ملابس|خادمه|سائق|مرحاض)/;
+var RE_ROOM=/(LIVING|BED|KITCHEN|BATH|LIFT|HALL|ROOM|MAJLIS|SITTING|DINING|OFFICE|STORE|UTILITY|مجلس|صاله|غرفه|نوم|مطبخ|حمام|مصعد|مدخل|معيشه|طعام|موزع|درج|سلم|جلسه|مخزن|غسيل|مكتب|استقبال|ضيوف|ملابس|خادمه|سائق|مرحاض)/;
 var RE_LIVING=/(LIVING|BED|HALL|KITCHEN|مجلس|صاله|معيشه|نوم|مطبخ)/;
-function isSittingText(s){return textMatches(s,RE_SITTING);}
+function isExternalSittingText(s){return textMatches(s,RE_EXTERNAL_SITTING); }
 function isPoolText(s){return textMatches(s,RE_POOL);}
 function isGardenPoolText(s){
   return textMatches(s,RE_POOL)||textMatches(s,RE_GARDEN);}
+function isOutdoorText(s){
+  return isExternalSittingText(s)||isGardenPoolText(s)||textMatches(s,RE_TERRACE)||textMatches(s,RE_OPEN_ROOF);
+}
 function isLiftText(s){return textMatches(s,RE_LIFT);}
-function isRoomText(s){return textMatches(s,RE_ROOM);}
+function isRoomText(s){return !isOutdoorText(s)&&textMatches(s,RE_ROOM);}
 /* Floor key from one title text (English or Arabic), or null.
    Returns {key,isArea,plan}. Elevations/sections/site plans and
    room labels that merely mention a floor are rejected. */
@@ -646,9 +700,11 @@ function parseW2D(bytes,transform){
   var aff=affineOf(transform),affInv=affineInvert(aff);
   var scaleX=Math.hypot(aff.a,aff.b),scaleY=Math.hypot(aff.c,aff.d),
       offX=aff.e,offY=aff.f;
-  var plotInfo=null,learned={},unknownOps={},recovered=0,skippedBytes=0,
+  var plotInfo=null,modelUnits=null,learned={},unknownOps={},recovered=0,skippedBytes=0,
       learnedCount=0,scanCount=0,learnedFont={};
-  var debugLog=transform.debug?[]:null;
+  var debugLog=transform.debug?[]:null, compressed=0, badCompression=false,
+      revision=600, prefixMatch=/^\(W2D V(\d+)\.(\d+)\)/.exec(new TextDecoder().decode(bytes.subarray(0,16)));
+  if(prefixMatch)revision=Number(prefixMatch[1])*100+Number(prefixMatch[2]);
   var len=bytes.length;
   var dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   function P(x,y){return affineApply(aff,x,y);}
@@ -667,7 +723,9 @@ function parseW2D(bytes,transform){
     if(!visible||pts.length<2)return;
     for(var i=0;i<pts.length-1;i++)addSeg(pts[i],pts[i+1]);
     if(closed&&pts.length>2)addSeg(pts[pts.length-1],pts[0]);
-    if(asPoly&&pts.length>=3)polys.push({pts:pts,fill:fill,color:color});
+    if(asPoly&&pts.length>=3&&pts.every(plausible))
+      polys.push({pts:pts,fill:fill,color:color,
+        closed:!!closed||dist(pts[0],pts[pts.length-1])<=0.05});
   }
   /* low-level readers: return null instead of reading past the end */
   function rdI16(p){return p+2<=len?dv.getInt16(p,true):null;}
@@ -690,22 +748,31 @@ function parseW2D(bytes,transform){
     return null;
   }
   function whipStringAt(p){
+    while(p<len&&(bytes[p]===32||bytes[p]===9||bytes[p]===13||bytes[p]===10))p++;
     if(bytes[p]===0x7B){ /* { count, UTF-16LE chars, } */
       var n=rdU32(p+1);
       if(n===null||n>20000||p+5+n*2>len)return null;
       var raw=bytes.subarray(p+5,p+5+n*2),next=p+5+n*2,text='';
-      if(bytes[next]===0x7D)next++;
-      var zeroEven=0,zeroOdd=0;
-      for(var zi=0;zi<raw.length;zi+=2){
-        if(raw[zi]===0)zeroEven++;
-        if(raw[zi+1]===0)zeroOdd++;
-      }
-      try{text=new TextDecoder(
-        zeroEven>zeroOdd&&zeroEven>n/2?'utf-16be':'utf-16le').decode(raw);}
+      if(bytes[next]!==0x7D)return null;
+      next++;
+      try{text=new TextDecoder('utf-16le').decode(raw);}
       catch(e){text='';}
       return{text:text,next:next};
     }
-    return quotedAt(p);
+    if(bytes[p]===0x22){
+      var q=p+1,chars=[];
+      while(q<len&&bytes[q]!==0x22&&chars.length<20000){
+        if(q+4>len)return null;
+        var word=String.fromCharCode.apply(null,bytes.subarray(q,q+4));
+        if(!/^[\da-fA-F]{4}$/.test(word))return null;
+        chars.push(String.fromCharCode(parseInt(word,16)));q+=4;
+      }
+      return bytes[q]===0x22?{text:chars.join(''),next:q+1}:null;
+    }
+    if(bytes[p]===0x27)return quotedAt(p);
+    var q=p;
+    while(q<len&&bytes[q]>32&&bytes[q]!==40&&bytes[q]!==41&&q-p<20000)q++;
+    return q>p?{text:decodeDrawBytes(bytes.subarray(p,q)),next:q}:null;
   }
   function asciiBlockAt(p){
     var depth=0,i=p;
@@ -740,6 +807,23 @@ function parseW2D(bytes,transform){
     if(i>=len||bytes[i]!==0x0A)return null;
     return{text:decodeDrawBytes(bytes.subarray(p,i)),next:i+1};
   }
+  function asciiNumber(p){
+    while(p<len&&(bytes[p]===32||bytes[p]===9||bytes[p]===13||bytes[p]===10||bytes[p]===44))p++;
+    var start=p;
+    if(bytes[p]===45||bytes[p]===43)p++;
+    var digits=p;
+    while(p<len&&bytes[p]>=48&&bytes[p]<=57&&p-start<18)p++;
+    return p>digits?{v:Number(String.fromCharCode.apply(null,bytes.subarray(start,p))),next:p}:null;
+  }
+  function asciiPoints(p,n){
+    var pts=[];
+    for(var i=0;i<n;i++){
+      var x=asciiNumber(p),y=x&&asciiNumber(x.next);
+      if(!y)return null;
+      pts.push(P(x.v,y.v));p=y.next;
+    }
+    return{pts:pts,next:p};
+  }
   function count8At(p){
     if(p>=len)return null;
     var c=bytes[p];
@@ -764,18 +848,19 @@ function parseW2D(bytes,transform){
   }
   function arcPts(cur0,dx,dy,r,a0,a1){
     var cur={x:cur0.x+dx,y:cur0.y+dy},cen=P(cur.x,cur.y),
-        rr=Math.abs(r*scaleX),pts=[];
+        rr=Math.abs(r),pts=[];
     var s=a0/65536*Math.PI*2,e=a1/65536*Math.PI*2;
     if(e<=s)e+=Math.PI*2;
     var steps=Math.max(4,Math.min(36,Math.round((e-s)/(Math.PI/12))));
     for(var i=0;i<=steps;i++){
       var a=s+(e-s)*i/steps;
-      pts.push({x:cen.x+rr*Math.cos(a),y:cen.y+rr*Math.sin(a)});
+      pts.push(P(cur.x+rr*Math.cos(a),cur.y+rr*Math.sin(a)));
     }
     return{pts:pts,cur:cur};
   }
   function rectPts(a,b){
-    return[a,{x:b.x,y:a.y},b,{x:a.x,y:b.y}];
+    var x=affineApply(affInv,a.x,a.y),y=affineApply(affInv,b.x,b.y);
+    return[a,P(y.x,x.y),b,P(x.x,y.y)];
   }
   /* Candidate formats for an unknown opcode. Each returns the record
      end + new current point, or null. Geometry from a guessed format
@@ -786,14 +871,15 @@ function parseW2D(bytes,transform){
     switch(fmt){
       case 'contour16':case 'contour32':
         c=count8At(p);if(!c||c.count<1||c.count>512)return null;
-        p=c.next;groups=[];var curC={x:cur0.x,y:cur0.y};
+        p=c.next;groups=[];var sizes=[],total=0;
         for(i=0;i<c.count;i++){
           var cc=count8At(p);if(!cc||cc.count<1)return null;
-          r=relPts(cc.next,curC,cc.count,fmt==='contour16'?16:32,0);
-          if(!r)return null;
-          groups.push(r.pts);curC=r.cur;p=r.next;
+          sizes.push(cc.count);total+=cc.count;p=cc.next;
         }
-        return{next:p,cur:curC,groups:groups,closed:true,segOnly:true};
+        r=relPts(p,cur0,total,fmt==='contour16'?16:32,0);
+        if(!r)return null;
+        p=0;sizes.forEach(function(n){groups.push(r.pts.slice(p,p+n));p+=n;});
+        return{next:r.next,cur:r.cur,groups:groups,closed:true,segOnly:true};
       case 'gouraud16':case 'gouraud32':
         c=count8At(p);if(!c||c.count<1)return null;
         r=relPts(c.next,cur0,c.count,fmt==='gouraud16'?16:32,4);
@@ -883,10 +969,9 @@ function parseW2D(bytes,transform){
   function fontKnownEnd(q,mask){
     var fp=q+2;
     if(mask&0x0001){var fs=whipStringAt(fp);if(!fs)return null;fp=fs.next;}
-    if(mask&0x0002)fp+=1;
-    if(mask&0x0008)fp+=1;
+    [2,4,8,16].forEach(function(bit){if(mask&bit)fp+=1;});
     if(mask&0x0020)fp+=4;
-    if(mask&0x0080)fp+=2;
+    [64,128,256,512].forEach(function(bit){if(mask&bit)fp+=2;});
     if(mask&0x0400)fp+=4;
     return fp<=len?fp:null;
   }
@@ -931,10 +1016,20 @@ function parseW2D(bytes,transform){
           out.plotInfo.paperH=parseFloat(pw[3])*unit;
         }
       }
-      var tmRe=/\(Text\s+(-?\d+)\s*,\s*(-?\d+)\s+'((?:[^']|'')*)'\)/g;
-      while((m=tmRe.exec(block.text))){
-        var tp=P(parseInt(m[1],10),parseInt(m[2],10));
-        out.texts.push({text:m[3].replace(/''/g,"'"),x:tp.x,y:tp.y});
+      var model=/^\(Units\s+(?:'([^']+)'|([^\s()]+))\s*\(\(([^)]+)\)\s*\(([^)]+)\)\s*\(([^)]+)\)\s*\(([^)]+)\)/i.exec(block.text);
+      if(model){
+        var units=(model[1]||model[2]).trim().toLowerCase();
+        var mm={mm:1,millimeter:1,millimeters:1,millimetre:1,millimetres:1,
+          cm:10,centimeters:10,centimetres:10,m:1000,meters:1000,metres:1000,
+          in:25.4,inch:25.4,inches:25.4,ft:304.8,feet:304.8,foot:304.8,
+          'feet and inches':25.4}[units];
+        var ta=affineFromNums(model.slice(3).join(' ').trim().split(/\s+/).map(Number));
+        if(mm&&ta&&affineInvert(ta))out.modelUnits={mm:mm,application:ta};
+      }
+      if(/^\(Text\s/.test(block.text)){
+        var ax=asciiNumber(q+4),ay=ax&&asciiNumber(ax.next),wt=ay&&whipStringAt(ay.next);
+        if(wt&&wt.next<block.next){var tp=P(ax.v,ay.v);
+          out.texts.push({text:wt.text,x:tp.x,y:tp.y});}
       }
       if(block.text.indexOf('(EndOfDWF)')===0)out.end=true;
       return rec(out);
@@ -968,12 +1063,55 @@ function parseW2D(bytes,transform){
       if(mask===null)return null;
       var fp=fontKnownEnd(q,mask);
       if(fp===null)return null;
-      if(mask&~0x04AB){
+      if(mask&~0x07FF){
         if(learnedFont[mask]===undefined)return null;
         fp+=learnedFont[mask];
         if(fp>len)return null;
       }
       return rec({next:fp,discard:true});
+    }
+    if(op===0x43||op===0x47||op===0x53){
+      var id=asciiNumber(q);return id?rec({next:id.next,discard:true}):null;
+    }
+    if(op===0x4C||op===0x50||op===0x54||op===0x4D){
+      var ct=op===0x4C?{v:2,next:q}:asciiNumber(q);
+      if(!ct||ct.v<1||ct.v>200000)return null;
+      var ap=asciiPoints(ct.next,ct.v);if(!ap)return null;
+      var polygon=op===0x50;
+      return rec({next:ap.next,pts:ap.pts,closed:polygon&&st.fill,
+        asPoly:polygon,discard:op===0x54||op===0x4D});
+    }
+    if(op===0x52||op===0x45){
+      var ax=asciiNumber(q),ay=ax&&asciiNumber(ax.next),rx=ay&&asciiNumber(ay.next),
+          ry=op===0x45&&rx?asciiNumber(rx.next):rx;
+      if(!ry)return null;
+      var oval=[];
+      for(var ai=0;ai<=24;ai++){
+        var a=ai/24*Math.PI*2;oval.push(P(ax.v+rx.v*Math.cos(a),ay.v+ry.v*Math.sin(a)));
+      }
+      return rec({next:ry.next,pts:oval});
+    }
+    if(op===0x8C){
+      var lines=count8At(q),lr=lines&&relPts(lines.next,cur,lines.count*2,16,0);
+      if(!lr)return null;
+      var pairs=[];for(var li=0;li<lr.pts.length;li+=2)pairs.push(lr.pts.slice(li,li+2));
+      return rec({next:lr.next,cur:lr.cur,groups:pairs});
+    }
+    if(op===0x02){
+      var curves=count8At(q),ar=curves&&relPts(curves.next,cur,curves.count*4,16,0);
+      return ar?rec({next:ar.next,cur:ar.cur,discard:true}):null;
+    }
+    if(op===0x17||op===0x4E)return q+4<=len?rec({next:q+4,discard:true}):null;
+    if(op===0x6E||op===0x87)return q+2<=len?rec({next:q+2,discard:true}):null;
+    if(op===0x0E)return rec({next:q,discard:true});
+    if(op===0x73)return q+4<=len?rec({next:q+4,discard:true}):null;
+    if(op===0xAC||op===0xCC){
+      var iv=count8At(q);return iv?rec({next:iv.next,discard:true}):null;
+    }
+    if(op===0x0B||op===0x6B){
+      var contours=applyFormat(op===0x0B?'contour16':'contour32',q,cur);
+      if(!contours)return null;
+      contours.segOnly=false;contours.asPoly=true;return rec(contours);
     }
     if(op===0x0C||op===0x6C){ /* line, 16/32-bit relative */
       var lr=relPts(q,cur,2,op===0x0C?16:32,0);
@@ -983,17 +1121,25 @@ function parseW2D(bytes,transform){
       var pc=count8At(q);if(!pc)return null;
       var pr=relPts(pc.next,cur,pc.count,16,0);
       return pr?rec({next:pr.next,cur:pr.cur,pts:pr.pts,
-        closed:op===0x14,asPoly:true}):null;
+        closed:op===0x10&&st.fill,asPoly:op===0x10,
+        discard:op===0x14,segOnly:op===0x14}):null;
     }
     if(op===0x8D||op===0x6D||op===0x74){ /* polymarker / polytriangle */
       var mc=count8At(q);if(!mc)return null;
       var mr=relPts(mc.next,cur,mc.count,op===0x8D?16:32,0);
       return mr?rec({next:mr.next,cur:mr.cur,discard:true}):null;
     }
-    if(op===0x67){ /* Gouraud polytriangle, 32-bit relative + RGBA */
+    if(op===0x07||op===0x11||op===0x67||op===0x71){
       var gc=count8At(q);if(!gc)return null;
-      var gr=relPts(gc.next,cur,gc.count,32,4);
+      var gr=relPts(gc.next,cur,gc.count,op<0x20?16:32,4);
       return gr?rec({next:gr.next,cur:gr.cur,discard:true}):null;
+    }
+    if(op===0x12||op===0x72){
+      var dx=op===0x12?rdI16(q):rdI32(q),dy=op===0x12?rdI16(q+2):rdI32(q+4),
+          radius=op===0x12?rdU16(q+4):rdI32(q+8);
+      if(dx===null||dy===null||radius===null)return null;
+      var c=arcPts(cur,dx,dy,radius,0,65536);
+      return rec({next:q+(op===0x12?6:12),cur:c.cur,pts:c.pts});
     }
     if(op===0x92){ /* arc / circle */
       var dx=rdI32(q),dy=rdI32(q+4),r=rdI32(q+8),
@@ -1008,13 +1154,15 @@ function parseW2D(bytes,transform){
       if(edx===null||edy===null||maj===null||min2===null||
          ea0===null||ea1===null||tilt===null)return null;
       var ecur={x:cur.x+edx,y:cur.y+edy},cen=P(ecur.x,ecur.y),
-          rx=Math.abs(maj*scaleX),ry=Math.abs(min2*scaleY),epts=[];
+          rx=Math.abs(maj),ry=Math.abs(min2),epts=[];
+      var angle=tilt/65536*Math.PI*2,cos=Math.cos(angle),sin=Math.sin(angle);
       var es=ea0/65536*Math.PI*2,ee=ea1/65536*Math.PI*2;
       if(ee<=es)ee+=Math.PI*2;
       var esteps=Math.max(4,Math.min(36,Math.round((ee-es)/(Math.PI/12))));
       for(var ei=0;ei<=esteps;ei++){
         var ea=es+(ee-es)*ei/esteps;
-        epts.push({x:cen.x+rx*Math.cos(ea),y:cen.y+ry*Math.sin(ea)});
+        var ex=rx*Math.cos(ea),ey=ry*Math.sin(ea);
+        epts.push(P(ecur.x+ex*cos-ey*sin,ecur.y+ex*sin+ey*cos));
       }
       return rec({next:q+22,cur:ecur,pts:epts});
     }
@@ -1031,10 +1179,19 @@ function parseW2D(bytes,transform){
       if(bdx===null||bdy===null)return null;
       var bs=whipStringAt(q+8);if(!bs)return null;
       var bcur={x:cur.x+bdx,y:cur.y+bdy},bp=P(bcur.x,bcur.y);
-      if(bs.next+2>len)return null;
-      var br=relPts(bs.next+2,bcur,4,32,0);
-      if(!br||br.next+1>len)return null;
-      return rec({next:br.next+1,cur:br.cur,
+      function skipValues(p){
+        var n=count8At(p);if(!n||n.count>65536)return -1;
+        p=n.next;
+        for(var j=1;j<n.count;j++){var v=count8At(p);if(!v)return -1;p=v.next;}
+        return p;
+      }
+      var start=skipValues(bs.next);if(start<0)return null;
+      start=skipValues(start);if(start<0)return null;
+      var br=relPts(start,bcur,4,32,0);
+      if(!br)return null;
+      var end=revision>=55?skipValues(br.next):br.next;
+      if(end<0)return null;
+      return rec({next:end,cur:br.cur,
         texts:bs.text?[{text:bs.text,x:bp.x,y:bp.y}]:[]});
     }
     /* ASCII-letter records: 'P count x,y ...', 'L x,y x,y', 'T x,y
@@ -1045,13 +1202,13 @@ function parseW2D(bytes,transform){
         var body=ln.text.slice(1),nums=body.match(/-?\d+(?:\.\d+)?/g)||[];
         nums=nums.map(Number);
         var letter=String.fromCharCode(op);
-        if(letter==='P'&&nums.length>=7){
+        if(letter==='P'&&Number.isInteger(nums[0])&&nums[0]>=2&&nums.length===1+2*nums[0]){
           var cnt=nums[0],pp=[];
           for(var k=0;k<cnt&&1+k*2+1<nums.length;k++)
             pp.push(P(nums[1+k*2],nums[2+k*2]));
           if(pp.length){
             var last=pp[pp.length-1];
-            return rec({next:ln.next,pts:pp,closed:true,asPoly:true,
+            return rec({next:ln.next,pts:pp,closed:st.fill,asPoly:true,
               cur:affInv?affineApply(affInv,last.x,last.y):{x:last.x,y:last.y}});
           }
         }
@@ -1075,29 +1232,18 @@ function parseW2D(bytes,transform){
           return rec({next:ln.next,cur:{x:nums[0],y:nums[1]},
             texts:tq?[{text:tq[1].replace(/''/g,"'"),x:tp3.x,y:tp3.y}]:[]});
         }
-        return rec({next:ln.next,discard:true});
       }
       /* binary-letter records used by other plotters */
       if(op===0x70){ /* 'p' polygon, 32-bit relative */
         var ppc=count8At(q);if(!ppc)return null;
         var ppr=relPts(ppc.next,cur,ppc.count,32,0);
         return ppr?rec({next:ppr.next,cur:ppr.cur,pts:ppr.pts,
-          closed:true,asPoly:true}):null;
+          closed:st.fill,asPoly:true}):null;
       }
       if(op===0x62){ /* 'b' Bezier, 32-bit relative control points */
         var bc=count8At(q);if(!bc)return null;
-        var brr=relPts(bc.next,cur,bc.count,32,0);
-        return brr?rec({next:brr.next,cur:brr.cur,pts:brr.pts,
-          segOnly:true}):null;
-      }
-      if(op===0x6B){ /* 'k' contour set, 32-bit relative */
-        var kf=applyFormat('contour32',q,cur);
-        return kf?rec(kf):null;
-      }
-      if(op===0x72){ /* 'r' rectangle, 32-bit relative corners */
-        var rr=relPts(q,cur,2,32,0);
-        return rr?rec({next:rr.next,cur:rr.cur,
-          pts:rectPts(rr.pts[0],rr.pts[1]),closed:true,asPoly:true}):null;
+        var brr=relPts(bc.next,cur,bc.count*4,32,0);
+        return brr?rec({next:brr.next,cur:brr.cur,discard:true}):null;
       }
       if(op===0x77||op===0x57){ /* line weight, binary */
         return rdI32(q)===null?null:rec({next:q+4,discard:true});
@@ -1130,21 +1276,16 @@ function parseW2D(bytes,transform){
     if(debugLog)debugLog.push({pos:r.pos,op:r.op,
       x:P(st.cur.x,st.cur.y).x,y:P(st.cur.x,st.cur.y).y});
     if(r.plotInfo)plotInfo=r.plotInfo;
+    if(r.modelUnits)modelUnits=r.modelUnits;
     /* A record format learned by recovery (e.g. opcode 0x17 on files
        plotted with other settings) can carry the floor outline itself.
        A large closed shape from such a record is a boundary candidate
        like any known polygon; small hatch/triangle shapes stay
        segment-only, and candidate filtering still applies. */
-    function learnedOutline(pts){
-      if(!r.fromFormat||!r.closed||pts.length<4)return false;
-      var b=bbox(pts);
-      return b.w>35&&b.h>35&&polyArea(pts)>1500;
-    }
-    if(r.groups)r.groups.forEach(function(g){
-      addPts(g,r.closed,learnedOutline(g),r.visible,r.fill,r.color);});
-    else if(r.pts)
-      addPts(r.pts,r.closed,
-        (r.asPoly&&!r.segOnly)||learnedOutline(r.pts),
+    if(r.groups&&!r.discard)r.groups.forEach(function(g){
+      addPts(g,r.closed&&!r.fromFormat,!!r.asPoly&&!r.fromFormat,r.visible,r.fill,r.color);});
+    else if(r.pts&&!r.discard)
+      addPts(r.pts,r.closed&&!r.fromFormat,!!r.asPoly&&!r.segOnly&&!r.fromFormat,
         r.visible,r.fill,r.color);
     if(r.texts)r.texts.forEach(function(t){
       if(plausible(t))texts.push(t);});
@@ -1260,6 +1401,23 @@ function parseW2D(bytes,transform){
     if(++guard>4000000){
       warnings.push('Drawing stream too large; stopped early.');break;
     }
+    if(bytes[st.pos]===0x7B&&rdU32(st.pos+1)===0){
+      var format=rdU16(st.pos+5);
+      if(format===0x11){
+        if(transform.probe)break;
+        try{
+          var start=st.pos+7,unpacked=WhipZlib.expand(bytes.subarray(start),96*1024*1024-len);
+          var closing=start+unpacked.consumed;
+          if(bytes[closing]!==0x7D||++compressed>24)throw new Error('Unsupported W2D compression wrapper.');
+          var expanded=new Uint8Array(st.pos+unpacked.bytes.length+len-closing-1);
+          expanded.set(bytes.subarray(0,st.pos));expanded.set(unpacked.bytes,st.pos);
+          expanded.set(bytes.subarray(closing+1),st.pos+unpacked.bytes.length);
+          bytes=expanded;len=bytes.length;dv=new DataView(bytes.buffer,bytes.byteOffset,len);
+          continue;
+        }catch(err){warnings.push(err.message);badCompression=true;break;}
+      }
+      if(format===0x10||format===0x123){badCompression=true;warnings.push('Legacy W2D compression is not supported.');break;}
+    }
     var r=step(st,null);
     if(r&&r.fromFormat&&!recPtsPlausible(r)){
       delete learned[r.op];
@@ -1295,18 +1453,24 @@ function parseW2D(bytes,transform){
         ') read compatibly; drawing complete.');
   }
   return{segs:segs,polys:polys,texts:texts,warnings:warnings,
-    plotInfo:plotInfo,debugLog:debugLog};
+    plotInfo:plotInfo,modelUnits:modelUnits,debugLog:debugLog,compressed:compressed,badCompression:badCompression};
 }
 
 /* ---- DWF package ---- */
-function findEntry(entries,href){
+function findEntry(entries,href,descriptorName){
   if(!href)return null;
   /* Match the full section path first, with either slash. A bare
      basename fallback must never return another section's resource
      when several sections carry files with the same basename — that
      writes one sheet's Dimension into a different sheet. */
-  var norm=href.replace(/\\/g,'/').toLowerCase();
+  var norm=href.replace(/\\/g,'/').replace(/^\.\//,'').toLowerCase();
+  var folder=String(descriptorName||'').replace(/\\/g,'/').toLowerCase().split('/').slice(0,-1).join('/');
   var i,matches=[];
+  if(folder&&norm.indexOf('/')<0){
+    var local=entries.find(function(en){
+      return en.name.replace(/\\/g,'/').toLowerCase()===folder+'/'+norm;});
+    if(local)return local;
+  }
   for(i=0;i<entries.length;i++)
     if(entries[i].name.replace(/\\/g,'/').toLowerCase()===norm)
       return entries[i];
@@ -1316,10 +1480,15 @@ function findEntry(entries,href){
       matches.push(entries[i]);
   return matches.length===1?matches[0]:null;
 }
+function setAttr(tag,name,value){
+  var pattern=new RegExp('\\s'+name+'\\s*=\\s*(?:"[^"]*"|\'[^\']*\')','i');
+  var prop=' '+name+'="'+xmlEsc(value)+'"';
+  return pattern.test(tag)?tag.replace(pattern,function(){return prop;}):
+    tag.replace(/(\/?>)$/,function(end){return prop+end;});
+}
 function attr(tag,name){
-  var m=tag.match(new RegExp(name+'="([^"]*)"','i'))||
-        tag.match(new RegExp(name+"='([^']*)'",'i'));
-  return m?m[1]:null;
+  var m=tag.match(new RegExp('\\s'+name+'\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\')','i'));
+  return m?(m[1]===undefined?m[2]:m[1]):null;
 }
 async function parseDWF(arrayBuffer){
   var bytes=new Uint8Array(arrayBuffer);
@@ -1342,13 +1511,13 @@ async function parseDWF(arrayBuffer){
     var unitFactor=(paperHint&&paperHint.unitFactor)||1;
     var probe=parseW2D(
       mainEntry.data.subarray(0,Math.min(mainEntry.data.length,200000)),
-      {a:1,b:0,c:0,d:1,e:0,f:0});
+      {a:1,b:0,c:0,d:1,e:0,f:0,probe:true});
     var pi=probe.plotInfo;
     if(!(paperHint&&paperHint.w)&&pi&&pi.unitFactor)unitFactor=pi.unitFactor;
     var base=null;
-    if(transformHint&&(transformHint.a||transformHint.scaleX))
+    if(transformHint&&affineInvert(affineOf(transformHint)))
       base=affineOf(transformHint);
-    else if(pi&&(pi.a||pi.scaleX)){
+    else if(pi&&affineInvert(affineOf(pi))){
       base=affineOf(pi);
       /* PlotInfo matrix is in its own stated paper unit */
       if(pi.unitFactor&&pi.unitFactor!==unitFactor)
@@ -1470,7 +1639,7 @@ async function parseDWF(arrayBuffer){
       }
       return 0;
     }
-    if(paper.w&&paper.h&&stats0.mids.length){
+    if(!transformHint&&!pi&&paper.w&&paper.h&&stats0.mids.length){
       var score0=fitHypothesis(stats0,1,1);
       var best={geomK:1,paperK:1,score:score0};
       [25.4,1/25.4,10,0.1,2.54,1/2.54,100,0.01,1000,0.001].forEach(
@@ -1512,7 +1681,7 @@ async function parseDWF(arrayBuffer){
        for display/detection; coordShift is subtracted again at
        export so Dimension points stay in true paper coordinates. */
     var coordShift={x:0,y:0};
-    if(paper.w&&paper.h&&stats0.mids.length){
+    if(!transformHint&&!pi&&paper.w&&paper.h&&stats0.mids.length){
       var stats1=geomStats(geom);
       var ext1=robustExtent(stats1.mids,1);
       var px0b=paper.x0||0,py0b=paper.y0||0;
@@ -1538,11 +1707,19 @@ async function parseDWF(arrayBuffer){
         }
       }
     }
-    var doc={mainEntry:mainEntry,transform:transform,paper:paper,
+    var nativeScale=null;
+    if(geom.modelUnits){
+      var model=geom.modelUnits.application;
+      var logicalPerModel=Math.abs(model.a*model.d-model.b*model.c);
+      var paperPerLogical=Math.abs(transform.a*transform.d-transform.b*transform.c);
+      var ratio=geom.modelUnits.mm/Math.sqrt(logicalPerModel*paperPerLogical);
+      if(Number.isFinite(ratio)&&ratio>=5&&ratio<=2000)nativeScale=ratio;
+    }
+    var doc={mainEntry:mainEntry,transform:transform,paper:paper,nativeScale:nativeScale,
       paperUnitFactor:unitFactor,coordShift:coordShift,
       geomK:geomKApplied,
       segs:geom.segs,polys:geom.polys,texts:geom.texts,
-      warnings:geom.warnings.slice()};
+      warnings:geom.warnings.slice(),unreadable:geom.badCompression};
     Object.keys(extra||{}).forEach(function(k){doc[k]=extra[k];});
     return doc;
   }
@@ -1624,7 +1801,7 @@ async function parseDWF(arrayBuffer){
       resources.filter(function(r){
         return /w2d/i.test(r.mime||'')&&
           !/markup|symbol|thumbnail/i.test(r.role);})[0]||null;
-    var mainEntry=mainRes?findEntry(entries,mainRes.href):null;
+    var mainEntry=mainRes?findEntry(entries,mainRes.href,d.entry.name):null;
     if(!mainEntry||!mainEntry.data)return;
     var paperTag=d.text.match(/<[\w.:-]*Paper\b[^>]*>/i);
     var paper=null;
@@ -1633,8 +1810,8 @@ async function parseDWF(arrayBuffer){
       var clip=(attr(paperTag[0],'clip')||'').trim().split(/\s+/).map(Number);
       paper={w:parseFloat(attr(paperTag[0],'width'))*unit||0,
              h:parseFloat(attr(paperTag[0],'height'))*unit||0,
-             x0:clip.length>3&&isFinite(clip[0])?clip[0]*unit:0,
-             y0:clip.length>3&&isFinite(clip[1])?clip[1]*unit:0,
+             x0:0,y0:0,
+             clip:clip.length===4&&clip.every(Number.isFinite)?clip.map(function(v){return v*unit;}):null,
              unitFactor:unit};
     }
     var markupRes=pickRes(resources,'2d vector markup');
@@ -1643,15 +1820,15 @@ async function parseDWF(arrayBuffer){
         new TextEncoder().encode('(DWF V06.20)'),
       entries:entries,descriptor:d.text,descriptorEntry:d.entry,
       manifestEntry:manifestEntry,mainRes:mainRes,markupRes:markupRes,
-      markupEntry:markupRes?findEntry(entries,markupRes.href):null,
+      markupEntry:markupRes?findEntry(entries,markupRes.href,d.entry.name):null,
       objectDefRes:pickRes(resources,'markup object definition'),
       objectDefEntry:(function(){
         var r=pickRes(resources,'markup object definition');
-        return r?findEntry(entries,r.href):null;})(),
+        return r?findEntry(entries,r.href,d.entry.name):null;})(),
       markupPrivateRes:pickRes(resources,'markup private'),
       markupPrivateEntry:(function(){
         var r=pickRes(resources,'markup private');
-        return r?findEntry(entries,r.href):null;})(),
+        return r?findEntry(entries,r.href,d.entry.name):null;})(),
       sheetCount:descriptors.length});
     var floorLabels=doc.texts.filter(function(t){
       return !!floorKeyFromText(t.text);}).length;
@@ -1836,29 +2013,6 @@ function excludeVoidUnderWC(pts,maps,texts,region,u){u=u||1;
 }
 
 
-/* Sitting included, garden / pool excluded.
-   The area-plan outline can run around the whole plot, taking in the
-   garden and the pool deck as well as the external sitting. The sitting
-   compartment itself is drawn on the architectural plan as an open
-   polyline: up its side wall, across its top wall (south of the pool),
-   and down the diagonal corner to the building wall. That chain is the
-   top profile of the boundary — west of it the boundary stops at the
-   building wall (garden out), along it the sitting stays in, and east
-   of it the building boundary is kept as drawn. Works in a canonical
-   frame where "outward" (towards pool / garden) is +y. */
-function clipBelowLine(pts,a,b){
-  function f(p){return p.y-(a.y+(b.y-a.y)*(p.x-a.x)/(b.x-a.x));}
-  var out=[];
-  for(var i=0;i<pts.length;i++){
-    var p=pts[i],q=pts[(i+1)%pts.length],fp=f(p),fq=f(q);
-    if(fp<=0.001)out.push(p);
-    if((fp<=0.001)!==(fq<=0.001)){
-      var t=fp/(fp-fq);
-      out.push({x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t});
-    }
-  }
-  return out;
-}
 function unionPolygons(polys){
   var segs=[];
   polys.forEach(function(poly){
@@ -1919,9 +2073,10 @@ function unionPolygons(polys){
   var bestLoop=null;
   kept.forEach(function(startE){
     if(startE._used)return;
-    var loop=[],curE=startE,guard=0;
+    var loop=[],curE=startE,guard=0,closed=false;
     while(curE&&!curE._used&&guard++<kept.length+5){
       curE._used=true;loop.push(curE.a);
+      if(dist(curE.b,startE.a)<0.05){closed=true;break;}
       var nk=Math.round(curE.b.x*20)+','+Math.round(curE.b.y*20);
       var nexts=(byStart[nk]||[]).filter(function(e){return !e._used;});
       if(nexts.length>1){
@@ -1938,122 +2093,201 @@ function unionPolygons(polys){
         curE=nexts[0];
       }else curE=nexts.length?nexts[0]:null;
     }
-    if(loop.length>=4&&(!bestLoop||polyArea(loop)>polyArea(bestLoop)))bestLoop=loop;
+    if(closed&&loop.length>=4&&
+       (!bestLoop||polyArea(loop)>polyArea(bestLoop)))bestLoop=loop;
   });
   return bestLoop;
 }
-function excludeGardenPoolKeepSitting(pts,doc,region,u){u=u||1;
-  var unchanged={pts:pts,changed:false};
-  function inRegion(t){
-    return t.x>=region.x0&&t.x<=region.x1&&t.y>=region.y0&&t.y<=region.y1;
-  }
-  var sitting=doc.texts.filter(function(t){
-    return inRegion(t)&&isSittingText(t.text);})[0];
-  if(!sitting||!pointInPoly(sitting,pts))return unchanged;
-  var pool=doc.texts.filter(function(t){
-    return inRegion(t)&&isGardenPoolText(t.text);})[0];
-  /* The pool label can sit diagonally from the sitting label, so the
-     outward direction is read from the sitting compartment polyline
-     itself: try every orientation and keep the one whose chain runs
-     up a side wall, across a long top wall short of the pool, and
-     down to the building wall. */
-  var chosen=null;
-  [{vertical:true,sign:1},{vertical:true,sign:-1},
-   {vertical:false,sign:1},{vertical:false,sign:-1}].forEach(function(tr){
-    function toT(p){return tr.vertical?{x:p.x,y:tr.sign*p.y}:{x:p.y,y:tr.sign*p.x};}
-    var sittingT=toT(sitting),poolT=pool?toT(pool):null;
-    var regT=bbox([{x:region.x0,y:region.y0},{x:region.x1,y:region.y1}].map(toT));
-    var bestT=null;
-    doc.polys.forEach(function(poly){
-      if(poly.pts.length<3||poly.pts.length>10)return;
-      var cp=poly.pts.map(toT),b=bbox(cp);
-      if(b.x0<regT.x0-5||b.x1>regT.x1+5||b.y0<regT.y0-5||b.y1>regT.y1+5)return;
-      if(sittingT.x<b.x0-2||sittingT.x>b.x1+2||
-         sittingT.y<b.y0-2||sittingT.y>b.y1+2)return;
-      if(poolT&&b.y1>=poolT.y)return;
-      if(b.w<25*u||b.h<10*u)return;
-      var topLen=0,sideLen=0;
-      for(var i=0;i<cp.length-1;i++){
-        var a=cp[i],c=cp[i+1];
-        if(Math.abs(a.y-c.y)<0.6&&Math.abs(a.y-b.y1)<0.6)
-          topLen=Math.max(topLen,Math.abs(a.x-c.x));
-        if(Math.abs(a.x-c.x)<0.6)
-          sideLen=Math.max(sideLen,Math.abs(a.y-c.y));
-      }
-      if(topLen<25*u||sideLen<8*u)return;
-      var first=cp[0],last=cp[cp.length-1];
-      if(dist(first,last)<1)return;
-      if(first.y>sittingT.y+2||last.y>sittingT.y+2)return;
-      var score=b.w*b.h;
-      if(!bestT||score<bestT.score)bestT={score:score,cp:cp,b:b};
-    });
-    if(bestT&&(!chosen||bestT.score<chosen.best.score))
-      chosen={vertical:tr.vertical,sign:tr.sign,best:bestT};
-  });
-  if(!chosen)return unchanged;
-  var vertical=chosen.vertical,sign=chosen.sign,best=chosen.best;
-  function toC(p){return vertical?{x:p.x,y:sign*p.y}:{x:p.y,y:sign*p.x};}
-  function fromC(p){return vertical?{x:p.x,y:sign*p.y}:{x:sign*p.y,y:p.x};}
-  if(!best)return unchanged;
-  var chain=best.cp.slice();
-  if(chain[0].x>chain[chain.length-1].x)chain.reverse();
-  var west=chain[0],east=chain[chain.length-1];
-  var cpts=pts.map(toC),bb=bbox(cpts);
-  var breaks=[bb.x0,bb.x1];
-  chain.forEach(function(p){
-    if(p.x>bb.x0+0.01&&p.x<bb.x1-0.01)breaks.push(p.x);});
-  breaks.sort(function(a,b){return a-b;});
-  breaks=breaks.filter(function(v,i){return i===0||v-breaks[i-1]>0.01;});
-  var extWest=0,extEast=0;
-  cpts.forEach(function(p){
-    if(p.x<west.x-0.01)extWest=Math.max(extWest,p.y-west.y);
-    if(p.x>east.x+0.01)extEast=Math.max(extEast,p.y-east.y);
-  });
-  var clipWest=extWest>10*u&&(extEast<=10*u||extWest>=extEast);
-  var clipEast=extEast>10*u&&(extWest<=10*u||extEast>extWest);
-  if(extWest>10*u&&extEast>10*u){clipWest=true;clipEast=true;}
-  var slabs=[];
-  for(var si=0;si<breaks.length-1;si++){
-    var x0=breaks[si],x1=breaks[si+1],mid=(x0+x1)/2;
-    var slab=clipHalf(clipHalf(cpts,'x',x0,false,true),'x',x1,true,true);
-    if(mid<west.x-0.01){
-      if(clipWest)slab=clipHalf(slab,'y',west.y,true,true);
-    }else if(mid>east.x+0.01){
-      if(clipEast)slab=clipHalf(slab,'y',east.y,true,true);
-    }else{
-      var seg=null;
-      for(var ci=0;ci<chain.length-1;ci++){
-        var a=chain[ci],c=chain[ci+1];
-        if(Math.abs(a.x-c.x)>0.01&&
-           mid>=Math.min(a.x,c.x)-0.01&&mid<=Math.max(a.x,c.x)+0.01)seg={a:a,b:c};
-      }
-      slab=seg?clipBelowLine(slab,seg.a,seg.b)
-              :clipHalf(slab,'y',best.b.y1,true,true);
+/* Remove a labelled exterior recess where a drawn wall separates the
+   recess from the enclosed rooms and its two sides return to the outline.
+   A local three-sided cut preserves adjacent closed rooms, unlike a cut
+   across the entire floor. Test all rotations of the wall geometry. */
+function clipOutdoorRecess(pts,doc,region,u){
+  var near=function(t){return t.x>=region.x0&&t.x<=region.x1&&t.y>=region.y0&&t.y<=region.y1;};
+  var inside=doc.texts.filter(function(t){return near(t)&&pointInPoly(t,pts);});
+  var outdoor=inside.filter(function(t){return isOutdoorText(t.text);});
+  var rooms=inside.filter(function(t){return isRoomText(t.text);});
+  if(!outdoor.length||!rooms.length)return null;
+  var B=bbox(pts),base=polyArea(pts),best=null,tol=Math.max(0.075,0.11*u);
+  var local=doc.segs.filter(function(s){return Math.min(s[0],s[2])>=B.x0-3*u&&
+    Math.max(s[0],s[2])<=B.x1+3*u&&Math.min(s[1],s[3])>=B.y0-3*u&&Math.max(s[1],s[3])<=B.y1+3*u;});
+  [{v:true,s:1},{v:true,s:-1},{v:false,s:1},{v:false,s:-1}].forEach(function(tr){
+    function T(p){return tr.v?{x:p.x,y:tr.s*p.y}:{x:p.y,y:tr.s*p.x};}
+    function F(p){return tr.v?{x:p.x,y:tr.s*p.y}:{x:tr.s*p.y,y:p.x};}
+    var ring=pts.map(T),bb=bbox(ring),ext=outdoor.map(T),inner=rooms.map(T),rows=new Map(),cols=new Map();
+    function collect(map,c,lo,hi){
+      var k=Math.round(c/tol),m=map.get(k);
+      if(!m){m={coord:c,len:0,intervals:[]};map.set(k,m);}
+      if(hi-lo>m.len){m.coord=c;m.len=hi-lo;}
+      m.intervals.push([lo,hi]);
     }
-    if(slab.length>=3)slabs.push(slab);
-  }
-  /* union with the sitting compartment itself: its far corner can
-     lie outside the draft outline and must still be included */
-  var bottomY=Math.min(west.y,east.y);
-  var sittingPoly=chain.concat([{x:east.x,y:bottomY},{x:west.x,y:bottomY}]);
-  var merged=unionPolygons(slabs.concat([sittingPoly]));
-  if(!merged)return unchanged;
-  var result=cleanPoly(merged.map(fromC));
-  if(result.length<4)return unchanged;
-  /* keep the draft boundary's winding: later steps read it */
-  if(signedArea(result)*signedArea(pts)<0)result.reverse();
-  var ratio=polyArea(result)/Math.max(1,polyArea(pts));
-  if(ratio<0.5||ratio>0.995)return unchanged;
-  if(!pointInPoly(sitting,result))return unchanged;
-  if(pool&&pointInPoly(pool,result))return unchanged;
-  return{pts:result,changed:true};
+    local.forEach(function(s){
+      var a=T({x:s[0],y:s[1]}),b=T({x:s[2],y:s[3]});
+      var dx=Math.abs(b.x-a.x),dy=Math.abs(b.y-a.y);
+      if(dy<tol&&dx>0.8*u)collect(rows,(a.y+b.y)/2,Math.min(a.x,b.x),Math.max(a.x,b.x));
+      if(dx<tol&&dy>0.8*u)collect(cols,(a.x+b.x)/2,Math.min(a.y,b.y),Math.max(a.y,b.y));
+    });
+    var allCols=[...cols.values()].filter(function(c){return c.len>3*u;});
+    function ribEnd(x,y){
+      var end=-Infinity;
+      for(var i=0;i<ring.length;i++){
+        var a=ring[i],b=ring[(i+1)%ring.length];
+        if(x<Math.min(a.x,b.x)-1e-6||x>Math.max(a.x,b.x)+1e-6)continue;
+        if(Math.abs(a.x-b.x)<1e-6)end=Math.max(end,a.y,b.y);
+        else end=Math.max(end,a.y+(b.y-a.y)*(x-a.x)/(b.x-a.x));
+      }
+      return end>y+4*u?end:null;
+    }
+    ext.forEach(function(t){
+      var bases=[...rows.values()].filter(function(row){
+        return row.coord<t.y-4*u&&row.coord>t.y-65*u&&
+          unionCoverage(row.intervals,t.x-28*u,t.x+28*u)>19*u;
+      }).sort(function(a,b){return b.coord-a.coord;}).slice(0,24);
+      bases.forEach(function(row){
+        var y=row.coord, lhs=[],rhs=[];
+        allCols.forEach(function(c){
+          var x=c.coord;
+          if(Math.abs(x-t.x)<2*u||Math.abs(x-t.x)>150*u) return;
+          var top=ribEnd(x,y);
+          if(top===null||!pointInOrOn({x:x,y:y},ring,0.4*u))return;
+          var v=unionCoverage(c.intervals,y,top)/(top-y);
+          if(v<0.55||unionCoverage(c.intervals,y-0.6*u,y+2.8*u)<0.65*u||
+             unionCoverage(c.intervals,top-3*u,top+0.6*u)<0.65*u)return;
+          (x<t.x?lhs:rhs).push({x:x,v:v,len:top-y});
+        });
+        function sortRibs(a,b){return b.v-a.v||b.len-a.len;}
+        lhs.sort(sortRibs).slice(0,12).forEach(function(l){rhs.sort(sortRibs).slice(0,12).forEach(function(r){
+          var width=r.x-l.x;
+          if(width<9*u||inner.some(function(q){return q.x>l.x-0.3*u&&q.x<r.x+0.3*u&&q.y>y-0.3*u;}))return;
+          var h=unionCoverage(row.intervals,l.x,r.x)/width;
+          if(h<0.71||unionCoverage(row.intervals,l.x,l.x+3*u)<1.25*u||
+             unionCoverage(row.intervals,r.x-3*u,r.x)<1.25*u)return;
+          var removed=ext.filter(function(q){return q.x>l.x&&q.x<r.x&&q.y>y;}).length;
+          var score=removed*7+h*5+2*(l.v+r.v)+Math.min((l.len+r.len)/u,100)*0.008;
+          if(best&&best.score>=score)return;
+          var left=clipHalf(ring,'x',l.x,true,true),right=clipHalf(ring,'x',r.x,false,true);
+          var mid=clipHalf(clipHalf(clipHalf(ring,'x',l.x,false,true),'x',r.x,true,true),'y',y,true,true);
+          var out=unionPolygons([left,mid,right].filter(function(p){return p.length>=3;}));
+          if(!out||polyArea(out)>base-10*u*u||polyArea(out)<base*0.57||inner.some(function(q){return !pointInOrOn(q,out,tol);}))return;
+          var result=cleanPoly(out.map(F));
+          if(signedArea(result)*signedArea(pts)<0)result.reverse();
+          best={pts:result,score:score};
+        });});
+      });
+    });
+  });
+  return best?best.pts:null;
 }
 
+/* Reconnect only actual, matching wall endpoints. Faces have to close in
+   the source geometry; never build a rectangle with four unrelated walls. */
+function lineworkContours(segs, u){
+  if(segs.length>350000)return [];
+  var nodes=new Map(),edges=[],seen=new Set(),tol=0.05;
+  function node(x,y){
+    var key=Math.round(x/tol)+','+Math.round(y/tol), v=nodes.get(key);
+    if(!v){v={key:key,p:{x:x,y:y},out:[]};nodes.set(key,v);}
+    return v;
+  }
+  segs.forEach(function(s){
+    if(Math.hypot(s[2]-s[0],s[3]-s[1])<2*u)return;
+    var a=node(s[0],s[1]),b=node(s[2],s[3]);
+    if(a===b)return;
+    var key=a.key<b.key?a.key+'/'+b.key:b.key+'/'+a.key;
+    if(seen.has(key))return;seen.add(key);
+    var f={a:a,b:b},g={a:b,b:a};f.rev=g;g.rev=f;
+    a.out.push(f);b.out.push(g);edges.push(f,g);
+  });
+  nodes.forEach(function(v){
+    v.out.sort(function(a,b){return Math.atan2(a.b.p.y-v.p.y,a.b.p.x-v.p.x)-
+      Math.atan2(b.b.p.y-v.p.y,b.b.p.x-v.p.x);});
+    v.out.forEach(function(e,i){e.rev.next=v.out[(i+v.out.length-1)%v.out.length];});
+  });
+  var loops=[];
+  edges.forEach(function(e){
+    if(e.used)return;
+    var walk=[],f=e;
+    while(!f.used){f.used=true;walk.push(f.a.p);f=f.next;}
+    if(f!==e||walk.length<3||walk.length>300)return;
+    // Remove out-and-back spurs (e.g. partition lines ending at a door).
+    var stack=[];walk.concat([walk[0]]).forEach(function(pt){
+      if(stack.length>1&&pt===stack[stack.length-2])stack.pop();else stack.push(pt);});
+    if(stack[0]===stack[stack.length-1])stack.pop();
+    while(stack.length>3&&stack[1]===stack[stack.length-1]){stack.shift();stack.pop();}
+    if(new Set(stack).size!==stack.length)return;
+    var pts=cleanPoly(stack),b=bbox(pts);
+    if(pts.length>=4&&b.w>=7*u&&b.h>=7*u&&polyArea(pts)>=49*u*u)
+      loops.push({pts:pts,closed:true,linework:true});
+  });
+  return loops.sort(function(a,b){return polyArea(b.pts)-polyArea(a.pts);}).slice(0,240);
+}
+function polygonSupported(pts,segs,u){
+  if(!pts||pts.length<3)return 0;
+  var b=bbox(pts),tol=Math.max(0.18,0.5*u);
+  var local=segs.filter(function(s){return Math.max(s[0],s[2])>=b.x0-tol&&
+    Math.min(s[0],s[2])<=b.x1+tol&&Math.max(s[1],s[3])>=b.y0-tol&&Math.min(s[1],s[3])<=b.y1+tol;});
+  var length=0,match=0;
+  for(var i=0;i<pts.length;i++){
+    var a=pts[i],q=pts[(i+1)%pts.length],L=dist(a,q),hits=[];
+    if(L<0.01)continue;
+    var x=(q.x-a.x)/L,y=(q.y-a.y)/L;
+    local.forEach(function(s){
+      if(Math.abs((s[0]-a.x)*y-(s[1]-a.y)*x)>tol||
+         Math.abs((s[2]-a.x)*y-(s[3]-a.y)*x)>tol)return;
+      var c=(s[0]-a.x)*x+(s[1]-a.y)*y,d=(s[2]-a.x)*x+(s[3]-a.y)*y;
+      hits.push([Math.min(c,d),Math.max(c,d)]);
+    });
+    length+=L;match+=unionCoverage(hits,0,L);
+  }
+  return length?match/length:0;
+}
+function pointInOrOn(p,pts,tol){
+  if(pointInPoly(p,pts))return true;
+  for(var i=0;i<pts.length;i++){
+    var a=pts[i],b=pts[(i+1)%pts.length],x=b.x-a.x,y=b.y-a.y,L=x*x+y*y;
+    var t=L?clamp(((p.x-a.x)*x+(p.y-a.y)*y)/L,0,1):0;
+    if(Math.hypot(p.x-a.x-t*x,p.y-a.y-t*y)<=tol)return true;
+  }
+  return false;
+}
+function geometryRegistration(src,dst,k,segs,u){
+  if(!src||!dst||src.length<3||dst.length<3||!Number.isFinite(k)||k<0.05||k>20)return null;
+  var a=bbox(src),b=bbox(dst),dx=b.cx-a.cx*k,dy=b.cy-a.cy*k;
+  if(Math.abs(a.w*k-b.w)>Math.max(3*u,b.w*0.18)||Math.abs(a.h*k-b.h)>Math.max(3*u,b.h*0.18))return null;
+  var trials=[{dx:dx,dy:dy}], keys=new Set();
+  src.slice(0,50).forEach(function(p){dst.slice(0,50).forEach(function(q){
+    var xx=q.x-p.x*k,yy=q.y-p.y*k;
+    if(Math.hypot(xx-dx,yy-dy)>Math.max(4*u,Math.min(b.w,b.h)*0.1))return;
+    var key=Math.round(xx*20)+','+Math.round(yy*20);
+    if(!keys.has(key)&&trials.length<80){keys.add(key);trials.push({dx:xx,dy:yy});}
+  });});
+  var local=segs.filter(function(s){return Math.max(s[0],s[2])>=b.x0-15*u&&
+    Math.min(s[0],s[2])<=b.x1+15*u&&Math.max(s[1],s[3])>=b.y0-15*u&&Math.min(s[1],s[3])<=b.y1+15*u;});
+  var best=null;
+  trials.forEach(function(t){
+    var pts=src.map(function(p){return{x:p.x*k+t.dx,y:p.y*k+t.dy};});
+    var support=polygonSupported(pts,local,u);
+    var score=support-Math.hypot(t.dx-dx,t.dy-dy)*0.001;
+    if(!best||score>best.score)best={k:k,dx:t.dx,dy:t.dy,support:support,score:score};
+  });
+  return best&&best.support>=0.55?best:null;
+}
+function placementAt(f,tr,region,sheetIndex,denom){
+  function map(p){return{x:p.x*tr.k+tr.dx,y:p.y*tr.k+tr.dy};}
+  var lift=f.lift?{x0:f.lift.x0*tr.k+tr.dx,y0:f.lift.y0*tr.k+tr.dy,
+    x1:f.lift.x1*tr.k+tr.dx,y1:f.lift.y1*tr.k+tr.dy,on:f.lift.on}:null;
+  return{pts:f.pts.map(map),holes:(f.holes||[]).map(function(h){return h.map(map);}),
+    lift:lift,region:region,sheetIndex:sheetIndex,scaleDenom:denom};
+}
+function inBox(p,b,t){
+  t=t||0;return p.x>=b.x0-t&&p.x<=b.x1+t&&p.y>=b.y0-t&&p.y<=b.y1+t;
+}
 /* ---- floor detection ---- */
 var FLOOR_ORDER={'BASEMENT':0,'GROUND':1,'FIRST':2,'SECOND':3,'THIRD':4,'FOURTH':5,'FIFTH':6,'SIXTH':7,'SEVENTH':8,'EIGHTH':9,'NINTH':10,'TENTH':11};
 function floorTitle(key){return key.charAt(0)+key.slice(1).toLowerCase()+' Floor';}
 function detectFloors(doc){
   var warnings=doc.warnings.slice();
+  if(doc.unreadable)return{floors:[],scaleDenom:100,scaleFound:false,warnings:warnings,labels:[]};
   var labels=[];
   function addLabel(found,x,y,raw){
     if(!found)return;
@@ -2145,10 +2379,12 @@ function detectFloors(doc){
     });
     if(best)best.mk.explicit=true;
   });
-  var scaleDenom=100,scaleFound=scaleMarks.length>0;
-  if(scaleFound){
+  var sheetScale=doc.nativeScale||null;
+  var scaleDenom=sheetScale||100,scaleFound=!!sheetScale||scaleMarks.some(function(m){return m.explicit;});
+  var explicitMarks=scaleMarks.filter(function(m){return m.explicit;});
+  if(explicitMarks.length){
     var counts={};
-    scaleMarks.forEach(function(mk){
+    explicitMarks.forEach(function(mk){
       counts[mk.denom]=(counts[mk.denom]||0)+(mk.explicit?3:1);});
     scaleDenom=parseFloat(Object.keys(counts).sort(function(a,b){
       return counts[b]-counts[a];})[0]);
@@ -2159,17 +2395,24 @@ function detectFloors(doc){
       if(l!==label)nearestLabel=Math.min(nearestLabel,
         Math.hypot(l.x-label.x,l.y-label.y));});
     var limit=Math.max(300,nearestLabel*0.8),best=null;
-    scaleMarks.forEach(function(mk){
+    explicitMarks.forEach(function(mk){
       var d=Math.hypot(mk.x-label.x,mk.y-label.y);
       if(d<=limit&&(!best||d-(mk.explicit?40:0)<best.score))
         best={denom:mk.denom,score:d-(mk.explicit?40:0)};
     });
     return best?best.denom:scaleDenom;
   }
+  if(!labels.length&&doc.sheetName){
+    var f=floorKeyFromText(doc.sheetName);
+    if(f&&f.plan&&doc.paper&&doc.paper.w)
+      addLabel(f,(doc.paper.x0||0)+doc.paper.w*0.5,(doc.paper.y0||0)+doc.paper.h*0.12,doc.sheetName);
+  }
   labels.forEach(function(l){
     l.scaleDenom=scaleForLabel(l);
     l.u=100/l.scaleDenom; /* paper mm per 1:100-equivalent mm */
   });
+  var outlinePolys=doc.polys.filter(function(poly){return poly.closed!==false;})
+    .concat(lineworkContours(doc.segs,100/scaleDenom));
   function regionFor(label){
     var u=label.u||1,halfW=182*u,regionH=300*u,nearest=1e18;
     labels.forEach(function(l){
@@ -2205,7 +2448,7 @@ function detectFloors(doc){
   }
   function candidates(r,denom,u){
     var out=[];
-    doc.polys.forEach(function(poly){
+    outlinePolys.forEach(function(poly){
       if(!poly._rawBbox)poly._rawBbox=bbox(poly.pts);
       var rb=poly._rawBbox;
       if(rb.cx<r.x0||rb.cx>r.x1||rb.x0<r.x0-15||rb.x1>r.x1+15||
@@ -2218,14 +2461,14 @@ function detectFloors(doc){
       if(b.w>200*u&&b.h>140*u&&b.w*b.h/A<1.06)return; /* plot / frame rectangle */
       if(Math.min(b.w,b.h)<60*u&&Math.max(b.w,b.h)/Math.max(1,Math.min(b.w,b.h))>2)return; /* title strip */
       if(poly.fill&&poly.color&&poly.color[0]>245&&poly.color[1]>245&&poly.color[2]>245)return;
-      out.push({pts:pts,area:A,bbox:b});
+      out.push({pts:pts,area:A,bbox:b,linework:!!poly.linework});
     });
     out.sort(function(a,b){return b.area-a.area;});
     return out;
   }
   function plotRect(r,u){
     var best=null;
-    doc.polys.forEach(function(poly){
+    outlinePolys.forEach(function(poly){
       var pts=cleanPoly(poly.pts);if(pts.length<4||pts.length>8)return;
       var b=bbox(pts);
       if(b.cx<r.x0||b.cx>r.x1||b.x0<r.x0-15||b.x1>r.x1+15||b.y0<r.y0-15||b.y1>r.y1+15)return;
@@ -2264,7 +2507,7 @@ function detectFloors(doc){
       return isLiftText(t.text)&&pointInPoly(t,pts);})[0];
     if(!liftText)return null;
     var lu=100/Math.max(1,scaleDenom),bestLift=null;
-    doc.polys.forEach(function(poly){
+    outlinePolys.forEach(function(poly){
       if(!poly._rawBbox)poly._rawBbox=bbox(poly.pts);
       var rb=poly._rawBbox;
       if(rb.w<7*lu||rb.h<7*lu||rb.w>34*lu||rb.h>34*lu)return;
@@ -2280,7 +2523,7 @@ function detectFloors(doc){
     if(_geomPlans)return _geomPlans;
     var plans=[],outlineCands=[];
     var gu=100/Math.max(1,scaleDenom);
-    doc.polys.forEach(function(poly){
+    outlinePolys.forEach(function(poly){
       if(!poly._rawBbox)poly._rawBbox=bbox(poly.pts);
       var rb=poly._rawBbox;
       if(rb.w<45*gu||rb.h<45*gu||rb.w>700*gu||rb.h>700*gu)return;
@@ -2329,13 +2572,10 @@ function detectFloors(doc){
          sitting, without garden/pool */
       var gardenPool=doc.texts.filter(function(t){
         return t.x>=b.x0&&t.x<=b.x1&&t.y>=b.y0&&t.y<=b.y1&&
-          isGardenPoolText(t.text)&&pointInPoly(t,pts);}).length;
-      var sittingIn=doc.texts.filter(function(t){
-        return t.x>=b.x0&&t.x<=b.x1&&t.y>=b.y0&&t.y<=b.y1&&
-          isSittingText(t.text)&&pointInPoly(t,pts);}).length;
+          isOutdoorText(t.text)&&pointInPoly(t,pts);}).length;
       if(segCount<8&&rooms<2)return;
       var score=Math.min(A,40000)/200+rooms*35+Math.min(segCount,600)/6-
-        gardenPool*90+sittingIn*25;
+        gardenPool*90;
       if(cand.rectness>0.985)score-=300; /* frame-like; a real
          rectangular plan still wins on its room labels */
       if(cand.rectness>0.97&&rooms===0)score-=220;
@@ -2538,18 +2778,19 @@ function detectFloors(doc){
   function bestCandidate(label){
     if(!label||!label._cand.length)return null;
     var best=null,bestScore=-1e18;
-    label._cand.slice(0,6).forEach(function(c){
+    label._cand.slice(0,24).forEach(function(c){
       var rooms=textsInside(c.pts,label._region,isRoomText);
-      if(!rooms)return;
-      var gp=textsInside(c.pts,label._region,isGardenPoolText);
-      var sittingIn=textsInside(c.pts,label._region,isSittingText);
+      if(!rooms&&!label.isArea)return;
+      if(!label.isArea&&rooms<2&&c.area*label.scaleDenom*label.scaleDenom/1e6<55)return;
+      var gp=textsInside(c.pts,label._region,isOutdoorText);
       var denom=label.scaleDenom||100;
       var m2=c.area*denom*denom/1e6;
-      var score=rooms*100+sittingIn*40-gp*70+Math.min(m2,600)*0.2;
-      if(frameLike(c.pts,label.u||1))score-=650;
+      var score=rooms*100-gp*105+Math.min(m2,500)*0.16;
+      if(!label.isArea&&frameLike(c.pts,label.u||1))score-=650;
+      if(c.linework)score-=4;
       if(score>bestScore){bestScore=score;best=c;}
     });
-    return best||label._cand[0];
+    return best||(label.isArea?label._cand[0]:null);
   }
   var missingKeys=[];
   Object.keys(byKey).sort(function(a,b){return FLOOR_ORDER[a]-FLOOR_ORDER[b];}).forEach(function(key){
@@ -2572,20 +2813,53 @@ function detectFloors(doc){
        evidence, the previous best-label choice stands. */
     if(archGroup.length&&areaGroup.length){
       var bestPair=null;
+      function planTitleGeometry(a,ar,ac){
+        var r=a._region,u=a.u||1;
+        var dx0=a.x-ar.x,dy0=a.y-ar.y;
+        var local=[],endpoints=new Map(), shape=ac.pts.slice(0,36);
+        doc.segs.forEach(function(seg){
+          if(Math.hypot(seg[2]-seg[0],seg[3]-seg[1])<1.5*u)return;
+          if(seg[0]>=r.x0&&seg[0]<=r.x1&&seg[1]>=r.y0&&seg[1]<=r.y1||
+             seg[2]>=r.x0&&seg[2]<=r.x1&&seg[3]>=r.y0&&seg[3]<=r.y1){
+            local.push(seg);
+            for(var i=0;i<=2;i+=2){
+              var x=seg[i],y=seg[i+1],key=Math.round(x*2)+','+Math.round(y*2);
+              if(!endpoints.has(key))endpoints.set(key,[x,y]);
+            }
+          }
+        });
+        var bb=ac.bbox,votes=new Map();
+        shape.forEach(function(p,idx){
+          endpoints.forEach(function(e){
+            var dx=e[0]-p.x,dy=e[1]-p.y;
+            if(Math.abs(dx-dx0)>95*u||Math.abs(dy-dy0)>95*u||
+               bb.x0+dx<r.x0-8*u||bb.x1+dx>r.x1+8*u||bb.y0+dy<r.y0-8*u||bb.y1+dy>r.y1+8*u)return;
+            var k=Math.round(dx*2)+','+Math.round(dy*2),v=votes.get(k);
+            if(!v){v={dx:dx,dy:dy,last:-1,count:0};votes.set(k,v);}
+            if(v.last!==idx){v.last=idx;v.count++;}
+          });
+        });
+        var trials=Array.from(votes.values()).sort(function(a,b){return b.count-a.count||
+          Math.hypot(a.dx-dx0,a.dy-dy0)-Math.hypot(b.dx-dx0,b.dy-dy0);}).slice(0,6);
+        trials.push({dx:dx0,dy:dy0});
+        var best=null;
+        trials.forEach(function(t){
+          var points=ac.pts.map(function(p){return{x:p.x+t.dx,y:p.y+t.dy};});
+          var support=polygonSupported(points,local,u),rooms=textsInside(points,r,isRoomText);
+          var score=(support>=0.44?600:0)+support*230+rooms*17+
+            Math.min(ac.area*a.scaleDenom*a.scaleDenom/1e6,350)*0.23;
+          if(support<0.44&&ac.bbox.w<60*u)score-=210;
+          if(!best||score>best.score)best={score:score,support:support,rooms:rooms,arch:a,area:ar};
+        });
+        return best;
+      }
       archGroup.forEach(function(a){
         areaGroup.forEach(function(ar){
           var ac=bestCandidate(ar);
           if(!ac)return;
-          var dx=a.x-ar.x,dy=a.y-ar.y;
-          var moved=ac.pts.map(function(p){
-            return{x:p.x+dx,y:p.y+dy};});
-          var rooms=textsInside(moved,a._region,isRoomText);
-          var sittingIn=textsInside(moved,a._region,isSittingText);
-          var gp=textsInside(moved,a._region,isGardenPoolText);
-          var score=rooms*100+sittingIn*25-gp*10+
-            (a._score+ar._score)*0.05;
-          if(!bestPair||score>bestPair.score)
-            bestPair={arch:a,area:ar,rooms:rooms,score:score};
+          if(archGroup.length===1&&areaGroup.length===1)return;
+          var pair=planTitleGeometry(a,ar,ac);
+          if(pair&&(!bestPair||pair.score>bestPair.score))bestPair=pair;
         });
       });
       if(bestPair&&bestPair.rooms>0){
@@ -2608,11 +2882,11 @@ function detectFloors(doc){
        present, place it there rather than nowhere. */
     var label=arch||area, r=label._region;
     var denom=label.scaleDenom||scaleDenom, u=label.u||(100/denom);
-    var cand=label._cand, pts=null,source='',areaPlan=null;
+    var cand=label._cand, pts=null,source='',areaPlan=null,areaRegistration=null;
     var archCand=bestCandidate(label);
     var archArea=archCand?archCand.area:0;
     var areaCand=bestCandidate(area);
-    if(arch&&areaCand&&areaCand.area>=archArea*0.75){
+    if(arch&&areaCand&&area&&Math.abs(area.scaleDenom-denom)<0.001&&areaCand.area>=archArea*0.75){
       /* translate the area-plan boundary onto the architectural plan by
          voting for the offset that lands its corners on wall endpoints */
       var dx0=label.x-area.x,dy0=label.y-area.y,votes={},bestVote=null;
@@ -2728,53 +3002,62 @@ function detectFloors(doc){
       if(bestAligned&&Math.hypot(bestAligned.dx-tdx,bestAligned.dy-tdy)>0.3){
         tdx=bestAligned.dx;tdy=bestAligned.dy;
       }
-      pts=areaCand.pts.map(function(p){return{x:p.x+tdx,y:p.y+tdy};});
+      var proposed=areaCand.pts.map(function(p){return{x:p.x+tdx,y:p.y+tdy};});
+      var validated=textsInside(proposed,r,isRoomText)>0&&
+        polygonSupported(proposed,doc.segs,u)>=0.48;
+      if(validated){
+      pts=proposed;
       /* exact offset back to the area-calculation plan, so the same final
          boundary (after clipping, snapping and any manual point edits) is
          placed there too — never a label-to-label guess */
       areaPlan={dx:-tdx,dy:-tdy,region:area._region};
       source='boundary traced on the architectural floor plan; same Dimension '+
         'on the area-calculation plan';
+      }
     }
     if(!pts&&archCand){pts=archCand.pts;source='boundary polyline found in the drawing';}
     if(!pts){
       var gp=nearestGeometryPlan(label,r,u,denom);
-      if(gp){pts=gp.pts;
+      if(gp&&gp.rooms>=2){pts=gp.pts;
         source='plan outline detected from the drawing geometry';}
     }
-    if(!pts){pts=envelope(r,u);source='outer wall envelope (draft — please trace the corners)';}
-    if(!pts){
-      var r2={x0:label.x-270*u,x1:label.x+270*u,
-        y0:label.y-330*u,y1:label.y+330*u};
-      pts=envelope(r2,u);
-      source='outer wall envelope (draft — please trace the corners)';
+    if(!pts&&arch){
+      var far=farGeometryPlan(label,denom);
+      if(far){pts=far.plan.pts;var bbFar=far.plan.bbox;
+        r={x0:bbFar.x0-40*u,y0:bbFar.y0-40*u,x1:bbFar.x1+40*u,y1:bbFar.y1+40*u};
+        source='wall outline verified near room labels';}
     }
     if(!pts){missingKeys.push(key);return;}
     pts=cleanPoly(pts);
+    var basePts=pts.slice();
     /* Never export the sheet/layout frame as the floor: replace a
        frame-sized rectangle with the building boundary inside it. */
     if(frameLike(pts,u)){
       var innerPts=interiorBoundary(pts,u);
-      if(innerPts&&innerPts.length>=4){
+      if(innerPts&&innerPts.length>=4&&polygonSupported(innerPts,doc.segs,u)>=0.75){
         pts=cleanPoly(innerPts);
         source+='; building boundary inside the sheet frame';
       }
     }
-    /* Sitting included; garden and pool excluded. */
-    var sittingFix=excludeGardenPoolKeepSitting(pts,doc,r,u);
-    if(sittingFix.changed){
-      pts=sittingFix.pts;
-      source+='; sitting included, garden/pool excluded';
+    /* Keep enclosed rooms and clip labelled outdoor pockets. */
+    var pocket=arch?clipOutdoorRecess(pts,doc,r,u):null;
+    if(pocket){pts=pocket;source+='; exterior recess excluded at the enclosing walls';}
+    var excludedTexts=doc.texts.filter(function(t){
+      return inRegion(t,r)&&pointInPoly(t,pts)&&isOutdoorText(t.text);});
+    function interiorRing(t){
+      var opts=outlinePolys.filter(function(o){
+        if(o.pts.length>100||!pointInPoly(t,o.pts))return false;
+        var b=bbox(o.pts),A=polyArea(o.pts);
+        if(A<12*u*u||A>polyArea(pts)*0.5||b.w<3*u||b.h<3*u)return false;
+        if(!o.pts.every(function(p){return pointInPoly(p,pts);}))return false;
+        return !doc.texts.some(function(x){
+          return inRegion(x,r)&&isRoomText(x.text)&&x!==t&&pointInPoly(x,o.pts);});
+      });
+      opts.sort(function(a,b){return polyArea(a.pts)-polyArea(b.pts);});
+      return opts.length?cleanPoly(opts[0].pts):null;
     }
-    /* Exclude garden / pool by clipping at the wall line before it.
-       Never clip across an external sitting. */
-    var hasSitting=doc.texts.some(function(t){
-      return inRegion(t,r)&&isSittingText(t.text);});
-    var excludedTexts=sittingFix.changed?[]:doc.texts.filter(function(t){
-      return inRegion(t,r)&&pointInPoly(t,pts)&&
-        (textMatches(t.text,RE_GARDEN)||textMatches(t.text,RE_TERRACE)||
-         (!hasSitting&&isPoolText(t.text)));});
     excludedTexts.forEach(function(t){
+      if(!pointInPoly(t,pts)||interiorRing(t))return;
       var bb=bbox(pts),ref={x:bb.cx,y:bb.cy};
       var living=doc.texts.filter(function(o){return inRegion(o,r)&&textMatches(o.text,RE_LIVING)&&pointInPoly(o,pts);})[0];
       if(living)ref=living;
@@ -2940,7 +3223,10 @@ function detectFloors(doc){
         }
         if(!clipped||polyArea(clipped)<polyArea(pts)*0.4||polyArea(clipped)>polyArea(pts)*0.99)
           clipped=clipHalf(pts,best.axis,best.value,keepBelow);
-        if(clipped.length>=4&&polyArea(clipped)>polyArea(pts)*0.4){pts=clipped;source+='; excluded “'+t.text.trim()+'”';}
+        if(clipped.length>=4&&polyArea(clipped)>polyArea(pts)*0.4&&
+           !doc.texts.some(function(o){return inRegion(o,r)&&isRoomText(o.text)&&pointInPoly(o,pts)&&!pointInPoly(o,clipped);})){
+          pts=clipped;source+='; excluded “'+t.text.trim()+'”';
+        }
       }else warnings.push(floorTitle(key)+': check “'+t.text.trim()+'” is excluded.');
     });
     /* no point outside the outer wall face: flatten shallow outward steps
@@ -2958,8 +3244,8 @@ function detectFloors(doc){
       if(voidCut.changed){pts=voidCut.pts;source+='; empty area under the W.C. at the stairs excluded';}
     }
     pts=cleanPoly(pts);
-    /* Lift inner void — counted once only, on the ground floor. On every
-       other architectural floor the void (inner faces of columns and walls)
+    /* Lift inner void — counted once only, on the basement if present,
+       otherwise the ground floor. On every other architectural floor the void (inner faces of columns and walls)
        is excluded directly from that floor's Dimension polygon at export,
        so its exact wall lines matter: candidate sides are the drawing's own
        segment coordinates, never rounded to a grid. */
@@ -2967,13 +3253,14 @@ function detectFloors(doc){
     { /* lift shaft on every floor; which floor counts it (basement
          if present, else ground) is decided in detectAllFloors,
          every other floor deducts it */
-      var liftText=doc.texts.filter(function(t){return inRegion(t,r)&&isLiftText(t.text);})[0];
+      var liftText=doc.texts.filter(function(t){return inRegion(t,r)&&isLiftText(t.text)&&pointInPoly(t,pts);})[0];
       if(liftText){
         var mmPerM=1000/Math.max(1,denom);      /* paper mm per metre */
         var sideMin=0.8*mmPerM,sideMax=3.0*mmPerM;  /* lift shaft side range */
         var targetArea=3.6*mmPerM*mmPerM;           /* typical shaft ≈3.6 m² */
         var bestRect=null;
-        doc.polys.forEach(function(poly){
+        outlinePolys.forEach(function(poly){
+          if(poly.closed===false)return;
           if(!poly._rawBbox)poly._rawBbox=bbox(poly.pts);
           var rb=poly._rawBbox;
           if(rb.w<sideMin*0.85||rb.w>sideMax||rb.h<sideMin*0.85||rb.h>sideMax)return;
@@ -3139,8 +3426,7 @@ function detectFloors(doc){
       check=check.filter(function(c){
         return c.indexOf('implausible at scale')<0;});
       warnings.push(floorTitle(key)+
-        ': drawing scale not found — areas assume 1:100; '+
-        'set the Scale 1: box if different. The polyline itself is exact.');
+        ': enter the drawing scale to show square metres.');
     }
     var roomsInside=doc.texts.filter(function(t){
       return inRegion(t,r)&&pointInPoly(t,pts)&&isRoomText(t.text);
@@ -3196,139 +3482,56 @@ function detectFloors(doc){
       if(!pointInPoly(lc,pts)){lift=null;
         warnings.push(floorTitle(key)+': lift void outside boundary — ignored.');}
     }
+    // Verify a drawn area-calculation target at its own paper scale.
+    if(arch&&areaCand&&area&&!areaPlan){
+      areaRegistration=geometryRegistration(basePts,areaCand.pts,denom/area.scaleDenom,doc.segs,area.u||1);
+    }
     if(areaPlan){
       var shifted=pts.map(function(p){
         return{x:p.x+areaPlan.dx,y:p.y+areaPlan.dy};});
       var areaProblems=boundaryProblems(shifted,areaPlan.region,denom);
-      if(areaProblems.length){
+      if(areaProblems.length||polygonSupported(shifted,doc.segs,u)<0.36){
         warnings.push(floorTitle(key)+
-          ': area-calculation copy would fall outside its plan — not placed. Check manually.');
+          ': area-plan location is not supported by the drawn geometry.');
         areaPlan=null;
       }
     }
+    if(polygonSupported(pts,doc.segs,u)<0.46)check.push('floor boundary has no matching wall evidence');
+    if(arch&&area&&!areaPlan&&!areaRegistration)check.push('area-calculation plan was not aligned');
+    var holes=[], undecided=[];
+    doc.texts.forEach(function(t){
+      if(!inRegion(t,r)||!pointInPoly(t,pts))return;
+      if(!isOutdoorText(t.text)&&!textMatches(t.text,RE_VOID))return;
+      if(holes.some(function(h){return pointInPoly(t,h);}))return;
+      var hole=interiorRing(t);
+      if(hole)holes.push(hole);else undecided.push(t);
+    });
+    if(undecided.length)check.push('a labelled outdoor space or upper-floor void could not be traced');
+    roomsInside=doc.texts.filter(function(t){return inRegion(t,r)&&pointInPoly(t,pts)&&
+      isRoomText(t.text)&&!isLiftText(t.text);}).length;
+    var unplaced=doc.texts.filter(function(t){return inRegion(t,r)&&isRoomText(t.text)&&
+      !pointInPoly(t,pts);});
+    if(arch&&roomsInside<2&&polyArea(pts)*denom*denom/1e6<55)
+      check.push('a small rectangle does not establish an architectural floor');
+    if(arch&&roomsInside<2&&unplaced.some(function(t){
+      var b=bbox(pts), dx=Math.max(b.x0-t.x,0,t.x-b.x1),dy=Math.max(b.y0-t.y,0,t.y-b.y1);
+      return Math.hypot(dx,dy)<75*u;}))check.push('candidate does not enclose the plan rooms');
     if(check.length)
-      warnings.push(floorTitle(key)+': CHECK — '+check.join('; ')+
-        '. Draw/edit the boundary manually before downloading.');
-    floors.push({key:key,name:floorTitle(key),pts:pts,lift:lift,region:r,source:source,
+      warnings.push(floorTitle(key)+': CHECK — '+check.join('; '));
+    var out={key:key,name:floorTitle(key),pts:pts,lift:lift,holes:holes,region:r,source:source,
       include:true,areaPlan:areaPlan,areaOnly:!arch,
-      scaleDenom:denom,scaleFound:scaleFound,check:check});
+      liftLabel:doc.texts.some(function(t){return inRegion(t,r)&&isLiftText(t.text)&&pointInPoly(t,pts);}),
+      scaleDenom:denom,scaleFound:scaleFound,check:check};
+    if(areaRegistration)out.areaSheetPlan=placementAt(out,areaRegistration,area._region,doc.sheetIndex||0,area.scaleDenom);
+    floors.push(out);
   });
-  /* Geometry fallback: floors whose labels were missing/unreadable,
-     or whose boundary was not found near the label, are recovered
-     from the plan outlines themselves. */
-  (function geometryFloors(){
-    if(floors.length&&!missingKeys.length)return;
-    var plans=geometryPlans().filter(function(pl){
-      return !floors.some(function(f){
-        var regions=[f.region];
-        if(f.areaPlan&&f.areaPlan.region)regions.push(f.areaPlan.region);
-        return regions.some(function(r){
-          return r&&pl.bbox.cx>=r.x0&&pl.bbox.cx<=r.x1&&
-            pl.bbox.cy>=r.y0&&pl.bbox.cy<=r.y1;
-        });
-      });
-    });
-    if(!plans.length)return;
-    /* pair architectural + area-calculation twins (same size/shape) */
-    var used={},pairs=[];
-    var byScore=plans.slice().sort(function(a,b){return b.score-a.score;});
-    byScore.forEach(function(pl){
-      var idx=plans.indexOf(pl);
-      if(used[idx])return;
-      var twin=null,twinIdx=-1;
-      plans.forEach(function(o,oi){
-        if(oi===idx||used[oi])return;
-        if(Math.hypot(o.bbox.cx-pl.bbox.cx,o.bbox.cy-pl.bbox.cy)<60)return;
-        if(Math.abs(o.bbox.w-pl.bbox.w)>8||Math.abs(o.bbox.h-pl.bbox.h)>8)
-          return;
-        if(Math.abs(o.area-pl.area)>pl.area*0.12)return;
-        /* the area-calculation twin carries few or no room labels;
-           another floor's architectural plan is not a twin */
-        var twinScore=-o.rooms*10-Math.abs(o.area-pl.area)/1000-
-          Math.abs(o.bbox.w-pl.bbox.w)-Math.abs(o.bbox.h-pl.bbox.h);
-        if(!twin||twinScore>twin._twinScore){
-          twin=o;twinIdx=oi;twin._twinScore=twinScore;}
-      });
-      used[idx]=1;
-      if(twin){
-        used[twinIdx]=1;
-        var arch=pl.rooms>=twin.rooms?pl:twin;
-        var area=arch===pl?twin:pl;
-        pairs.push({arch:arch,area:area});
-      }else pairs.push({arch:pl,area:null});
-    });
-    /* reading order: top row first, left to right within a row */
-    pairs.sort(function(a,b){
-      var dy=b.arch.bbox.cy-a.arch.bbox.cy;
-      if(Math.abs(dy)>80)return dy;
-      return a.arch.bbox.cx-b.arch.bbox.cx;
-    });
-    var keys=missingKeys.length?missingKeys.slice():
-      ['GROUND','FIRST','SECOND','THIRD','FOURTH','FIFTH','SIXTH',
-       'SEVENTH'];
-    if(missingKeys.length&&pairs.length>keys.length){
-      /* extra outlines beside labelled floors are usually elevations
-         or site plans: keep only the strongest for the missing keys,
-         then restore reading order */
-      pairs=pairs.slice().sort(function(a,b){
-        return b.arch.score-a.arch.score;}).slice(0,keys.length)
-        .sort(function(a,b){
-          var dy=b.arch.bbox.cy-a.arch.bbox.cy;
-          if(Math.abs(dy)>80)return dy;
-          return a.arch.bbox.cx-b.arch.bbox.cx;
-        });
-    }
-    pairs.slice(0,keys.length).forEach(function(pair,i){
-      var key=keys[i],arch=pair.arch;
-      var pts=cleanPoly(arch.pts);
-      var region={x0:arch.bbox.x0-25,x1:arch.bbox.x1+25,
-        y0:arch.bbox.y0-25,y1:arch.bbox.y1+25};
-      var u=100/scaleDenom;
-      if(frameLike(pts,u)){
-        var innerPts2=interiorBoundary(pts,u);
-        if(innerPts2&&innerPts2.length>=4)pts=cleanPoly(innerPts2);
-      }
-      var sittingFix=excludeGardenPoolKeepSitting(pts,doc,region,u);
-      if(sittingFix.changed)pts=sittingFix.pts;
-      var areaPlan=null;
-      if(pair.area){
-        areaPlan={dx:pair.area.bbox.x0-arch.bbox.x0,
-          dy:pair.area.bbox.y0-arch.bbox.y0,
-          region:{x0:pair.area.bbox.x0-25,x1:pair.area.bbox.x1+25,
-            y0:pair.area.bbox.y0-25,y1:pair.area.bbox.y1+25}};
-      }
-      var lift=findLiftRect(pts);
-      if(lift)lift.on=key!=='GROUND'&&key!=='BASEMENT';
-      var check=boundaryProblems(pts,region,scaleDenom);
-      if(!scaleFound){
-        check=check.filter(function(c){
-          return c.indexOf('implausible at scale')<0;});
-        warnings.push(floorTitle(key)+
-          ': drawing scale not found — areas assume 1:100; '+
-          'set the Scale 1: box if different. The polyline itself is exact.');
-      }
-      if(areaPlan){
-        var shifted=pts.map(function(pt){
-          return{x:pt.x+areaPlan.dx,y:pt.y+areaPlan.dy};});
-        if(boundaryProblems(shifted,areaPlan.region,scaleDenom).length)
-          areaPlan=null;
-      }
-      floors.push({key:key,name:floorTitle(key),pts:pts,lift:lift,
-        region:region,
-        source:'plan detected from drawing geometry'+
-          (areaPlan?'; same Dimension on the area-calculation plan':'')+
-          (sittingFix.changed?'; sitting included, garden/pool excluded':''),
-        include:true,areaPlan:areaPlan,areaOnly:false,
-        scaleDenom:scaleDenom,scaleFound:scaleFound,check:check});
-      warnings.push(floorTitle(key)+
-        ': plan detected from the drawing geometry — verify the floor order.');
-      if(check.length)
-        warnings.push(floorTitle(key)+': CHECK — '+check.join('; ')+
-          '. Draw/edit the boundary manually before downloading.');
-    });
-    floors.sort(function(a,b){
-      return (FLOOR_ORDER[a.key]||99)-(FLOOR_ORDER[b.key]||99);});
-  })();
+  // A title without a confirmed outline is still a floor on the drawing.
+  // Do not silently substitute the nearest small square or drop that floor.
+  missingKeys.forEach(function(key){
+    floors.push({key:key,name:floorTitle(key),pts:[],lift:null,holes:[],include:true,
+      scaleDenom:scaleDenom,scaleFound:scaleFound,check:['no confirmed floor boundary']});
+  });
+  floors.sort(function(a,b){return (FLOOR_ORDER[a.key]??99)-(FLOOR_ORDER[b.key]??99);});
   if(!floors.length){
     if(labels.length)
       warnings.push('Floor labels found ('+
@@ -3347,7 +3550,8 @@ function floorAreas(floor,scaleDenom){
   var gross=polyArea(floor.pts)*k, lift=0;
   if(floor.lift&&floor.lift.on)
     lift=Math.abs(floor.lift.x1-floor.lift.x0)*Math.abs(floor.lift.y1-floor.lift.y0)*k;
-  return{gross:gross,lift:lift,net:gross-lift};
+  var ring=dimensionPolygon(floor);
+  return{gross:gross,lift:lift,net:ring.length?polyArea(ring)*k:null};
 }
 
 /* Every place a floor's Dimension is written: the architectural plan and,
@@ -3358,13 +3562,14 @@ function floorPlacements(floor){
   var out=[{floor:floor,kind:floor.areaOnly?'area':'arch',suffix:floor.key,
     sheetIndex:floor.sheetIndex||0,
     name:floor.name+(floor.areaOnly?' — Area Plan':''),pts:floor.pts,lift:floor.lift,
-    region:floor.region}];
+    holes:floor.holes,region:floor.region}];
   if(floor.areaPlan&&!floor.areaOnly){
     var dx=floor.areaPlan.dx,dy=floor.areaPlan.dy;
     out.push({floor:floor,kind:'area',suffix:floor.key+'_AREA',
       sheetIndex:floor.sheetIndex||0,
       name:floor.name+' — Area Plan',
       pts:floor.pts.map(function(p){return{x:p.x+dx,y:p.y+dy};}),
+      holes:(floor.holes||[]).map(function(h){return h.map(function(p){return{x:p.x+dx,y:p.y+dy};});}),
       lift:floor.lift?{x0:floor.lift.x0+dx,y0:floor.lift.y0+dy,
         x1:floor.lift.x1+dx,y1:floor.lift.y1+dy,on:floor.lift.on}:null,
       region:floor.areaPlan.region});
@@ -3376,7 +3581,7 @@ function floorPlacements(floor){
       sheetIndex:floor.areaSheetPlan.sheetIndex,
       scaleDenom:floor.areaSheetPlan.scaleDenom,
       name:floor.name+' — Area Plan',
-      pts:floor.areaSheetPlan.pts,
+      pts:floor.areaSheetPlan.pts,holes:floor.areaSheetPlan.holes,
       lift:floor.areaSheetPlan.lift?{x0:floor.areaSheetPlan.lift.x0,
         y0:floor.areaSheetPlan.lift.y0,x1:floor.areaSheetPlan.lift.x1,
         y1:floor.areaSheetPlan.lift.y1,
@@ -3397,11 +3602,13 @@ function detectAllFloors(doc){
   var sheets=(doc.sheets&&doc.sheets.length)?doc.sheets:[doc];
   /* Lift counted once only: on the basement when there is one,
      otherwise on the ground floor; deducted on every other floor. */
-  function liftOnce(floors){
-    var counted=floors.some(function(f){return f.key==='BASEMENT';})?
+  function liftOnce(floors,labels){
+    var counted=floors.concat(labels||[]).some(function(f){return f.key==='BASEMENT';})?
       'BASEMENT':'GROUND';
     floors.forEach(function(f){
       if(f.lift)f.lift.on=f.key!==counted;
+      if(f.key!==counted&&f.liftLabel&&!f.lift)
+        (f.check||(f.check=[])).push('the labelled lift shaft was not traced');
       if(f.areaSheetPlan&&f.areaSheetPlan.lift)
         f.areaSheetPlan.lift.on=f.key!==counted;
     });
@@ -3411,24 +3618,16 @@ function detectAllFloors(doc){
     single.floors.forEach(function(f){
       f.sheetIndex=sheets[0].sheetIndex||0;
       f.sheetName=sheets[0].sheetName||'';});
-    liftOnce(single.floors);
+    liftOnce(single.floors,single.labels);
     return single;
   }
   var perSheet=sheets.map(function(sh){
     return{sheet:sh,det:detectFloors(sh)};});
-  function isGeometry(f){
-    return /^plan detected from drawing geometry/.test(f.source||'');}
-  var anyLabelled=perSheet.some(function(r){
-    return r.det.labels.length&&
-      r.det.floors.some(function(f){return !isGeometry(f);});});
   var floors=[],warnings=[],labels=[];
   perSheet.forEach(function(r){
     warnings=warnings.concat(r.det.warnings);
     labels=labels.concat(r.det.labels);
-    var labelKeys={};
-    r.det.labels.forEach(function(l){labelKeys[l.key]=1;});
     r.det.floors.forEach(function(f){
-      if(anyLabelled&&isGeometry(f)&&!labelKeys[f.key])return;
       f.sheetIndex=r.sheet.sheetIndex||0;
       f.sheetName=r.sheet.sheetName||'';
       floors.push(f);
@@ -3443,30 +3642,19 @@ function detectAllFloors(doc){
          o.sheetIndex!==f.sheetIndex&&!o.areaPlan&&!o.areaSheetPlan&&
          o.pts.length)arch=o;});
     if(!arch)return true;
-    var ab=bbox(arch.pts),fb=bbox(f.pts);
-    var kx=ab.w?fb.w/ab.w:1,ky=ab.h?fb.h/ab.h:1;
-    var k=(kx+ky)/2;
-    if(!(k>0.05&&k<20))return true;
-    /* different x/y ratios mean this is not the same plan at another
-       scale — mapping it anyway distorts the boundary and its area */
-    if(Math.abs(kx-ky)>0.25*k)return true;
-    function mapPt(p){return{x:fb.cx+(p.x-ab.cx)*k,
-                              y:fb.cy+(p.y-ab.cy)*k};}
-    arch.areaSheetPlan={sheetIndex:f.sheetIndex,
-      scaleDenom:f.scaleDenom||arch.scaleDenom,
-      pts:arch.pts.map(mapPt),
-      lift:arch.lift?{x0:mapPt({x:arch.lift.x0,y:arch.lift.y0}).x,
-        y0:mapPt({x:arch.lift.x0,y:arch.lift.y0}).y,
-        x1:mapPt({x:arch.lift.x1,y:arch.lift.y1}).x,
-        y1:mapPt({x:arch.lift.x1,y:arch.lift.y1}).y,
-        on:arch.lift.on}:null,
-      region:f.region};
+    var target=sheets[f.sheetIndex], k=arch.scaleDenom/f.scaleDenom;
+    var loc=geometryRegistration(arch.pts,f.pts,k,target.segs,100/f.scaleDenom);
+    if(!loc){
+      (arch.check||(arch.check=[])).push('area-calculation sheet was not aligned');
+      return false;
+    }
+    arch.areaSheetPlan=placementAt(arch,loc,f.region,f.sheetIndex,f.scaleDenom);
     return false;
   });
   floors.sort(function(a,b){
-    var d=(FLOOR_ORDER[a.key]||99)-(FLOOR_ORDER[b.key]||99);
+    var d=(FLOOR_ORDER[a.key]??99)-(FLOOR_ORDER[b.key]??99);
     return d||((a.sheetIndex||0)-(b.sheetIndex||0));});
-  liftOnce(floors);
+  liftOnce(floors,labels);
   var scaleDenom=100,scaleFound=false;
   perSheet.forEach(function(r){
     if(r.det.scaleFound&&!scaleFound){
@@ -3499,8 +3687,8 @@ function detectAllFloors(doc){
          polygon (exact point count, no border) + red "~ N sq units"
          text, appended after the original compressed block — balanced
          braces, never an extra '}'.
-   - Lift: counted once only on the ground floor. On first/second (and any
-     other non-ground floor) the lift void is excluded DIRECTLY from that
+   - Lift: counted once only on the basement if present, else ground.
+     On other floors the lift void is excluded DIRECTLY from that
      floor's Dimension polygon (a zero-width slit from the boundary to the
      lift corner, around the void, and back), so the Dimension's own
      sq units are already net. No separate lift Dimension.
@@ -3511,8 +3699,12 @@ function detectAllFloors(doc){
      MarkupVersion="2.0.0.0", descriptor size attributes are refreshed,
      and the (DWF V06.20) prefix + ZIP offsets including it are kept. */
 function signedArea(pts){
-  var s=0;
-  for(var i=0;i<pts.length;i++){var p=pts[i],q=pts[(i+1)%pts.length];s+=p.x*q.y-q.x*p.y;}
+  if(pts.length<3)return 0;
+  var o=pts[0],s=0;
+  for(var i=1;i+1<pts.length;i++){
+    var p=pts[i],q=pts[i+1];
+    s+=(p.x-o.x)*(q.y-o.y)-(q.x-o.x)*(p.y-o.y);
+  }
   return s/2;
 }
 function liftRectOf(floor){
@@ -3530,65 +3722,54 @@ function segCross(a,b,c,d){
 }
 /* The Dimension polygon for a floor: the boundary itself, with the lift
    void cut out of the same ring on non-ground floors. */
-function dimensionPolygon(floor){
-  var pts=[];
-  floor.pts.forEach(function(p){
-    if(!pts.length||dist(p,pts[pts.length-1])>0.01)pts.push({x:p.x,y:p.y});
-  });
-  if(pts.length>1&&dist(pts[0],pts[pts.length-1])<=0.01)pts.pop();
-  var lift=liftRectOf(floor);
-  if(!lift||pts.length<3)return pts;
-  var corners=[{x:lift.x0,y:lift.y0},{x:lift.x1,y:lift.y0},
-               {x:lift.x1,y:lift.y1},{x:lift.x0,y:lift.y1}];
-  var centre={x:(lift.x0+lift.x1)/2,y:(lift.y0+lift.y1)/2};
-  if(!pointInPoly(centre,pts))return pts; /* lift dragged outside: leave ring */
-  var orient=signedArea(pts)>=0?1:-1;
+function cutInterior(pts,hole){
+  if(hole.length<3||!hole.every(function(p){return pointInPoly(p,pts);}))return null;
+  for(var a=0;a<hole.length;a++)for(var b=0;b<pts.length;b++)
+    if(segCross(hole[a],hole[(a+1)%hole.length],pts[b],pts[(b+1)%pts.length]))return null;
+  var orient=signedArea(pts), h=hole.slice();
+  if(orient*signedArea(h)>0)h.reverse();
   var best=null;
-  corners.forEach(function(corner,ci){
+  h.forEach(function(corner,ci){
     for(var i=0;i<pts.length;i++){
-      var a=pts[i],b=pts[(i+1)%pts.length];
-      var abx=b.x-a.x,aby=b.y-a.y,L2=abx*abx+aby*aby;
-      var t=L2?clamp(((corner.x-a.x)*abx+(corner.y-a.y)*aby)/L2,0,1):0;
-      var anchor={x:a.x+abx*t,y:a.y+aby*t};
-      var len=dist(anchor,corner);
-      if(len<0.5)continue;
-      var mid={x:(anchor.x+corner.x)/2,y:(anchor.y+corner.y)/2};
-      if(!pointInPoly(mid,pts))continue;
-      var crosses=false;
-      for(var j=0;j<pts.length&&!crosses;j++){
-        if(j===i)continue;
-        if(segCross(anchor,corner,pts[j],pts[(j+1)%pts.length]))crosses=true;
-      }
-      if(crosses)continue;
-      var throughLift=false;
-      [0.25,0.5,0.75].forEach(function(tt){
-        var x=anchor.x+(corner.x-anchor.x)*tt,y=anchor.y+(corner.y-anchor.y)*tt;
-        if(x>lift.x0+0.01&&x<lift.x1-0.01&&y>lift.y0+0.01&&y<lift.y1-0.01)throughLift=true;
-      });
-      if(throughLift)continue;
-      var axisAligned=Math.abs(anchor.x-corner.x)<0.01||Math.abs(anchor.y-corner.y)<0.01;
-      var score=len*(axisAligned?0.6:1);
-      if(!best||score<best.score)best={score:score,edge:i,anchor:anchor,corner:ci};
+      var a=pts[i],b=pts[(i+1)%pts.length],abx=b.x-a.x,aby=b.y-a.y,L2=abx*abx+aby*aby;
+      if(!L2)continue;
+      var t=clamp(((corner.x-a.x)*abx+(corner.y-a.y)*aby)/L2,0,1);
+      var x={x:a.x+abx*t,y:a.y+aby*t}, d=dist(x,corner);
+      if(d<0.02)continue;
+      var safe=[0.05,0.25,0.5,0.75,0.95].every(function(t){
+        var p={x:x.x+(corner.x-x.x)*t,y:x.y+(corner.y-x.y)*t};
+        return pointInPoly(p,pts)&&!pointInPoly(p,h);});
+      if(!safe)continue;
+      for(var j=0;j<pts.length&&safe;j++)if(j!==i&&segCross(x,corner,pts[j],pts[(j+1)%pts.length]))safe=false;
+      for(var j=0;j<h.length&&safe;j++)if(segCross(x,corner,h[j],h[(j+1)%h.length]))safe=false;
+      if(!safe)continue;
+      var score=d*(Math.abs(x.x-corner.x)<0.01||Math.abs(x.y-corner.y)<0.01?0.6:1);
+      if(!best||score<best.score)best={edge:i,x:x,j:ci,score:score};
     }
   });
-  if(!best)return pts;
+  if(!best)return null;
   var out=[];
   for(var i=0;i<pts.length;i++){
     out.push(pts[i]);
-    if(i===best.edge){
-      if(dist(best.anchor,pts[i])>0.01&&dist(best.anchor,pts[(i+1)%pts.length])>0.01)
-        out.push(best.anchor);
-      else if(dist(best.anchor,pts[i])<=0.01)best.anchor=pts[i];
-      else best.anchor=pts[(i+1)%pts.length];
-      /* detour: slit to the lift corner, around the void against the
-         boundary orientation (so its area subtracts), and back */
-      var step=-orient;
-      for(var k=0;k<4;k++)out.push(corners[(best.corner+step*k+8)%4]);
-      out.push(corners[best.corner]);
-      out.push(best.anchor);
-    }
+    if(i!==best.edge)continue;
+    if(dist(best.x,pts[i])>0.001)out.push(best.x);
+    for(var j=0;j<h.length;j++)out.push(h[(best.j+j)%h.length]);
+    out.push(h[best.j]);
+    if(dist(best.x,pts[(i+1)%pts.length])>0.001)out.push(best.x);
   }
-  return out;
+  var target=polyArea(pts)-polyArea(h);
+  return target>0&&Math.abs(polyArea(out)-target)<0.0001?out:null;
+}
+function dimensionPolygon(floor){
+  var pts=cleanPoly(floor.pts), lift=liftRectOf(floor), holes=(floor.holes||[]).slice();
+  if(lift)holes.unshift([{x:lift.x0,y:lift.y0},{x:lift.x1,y:lift.y0},
+                         {x:lift.x1,y:lift.y1},{x:lift.x0,y:lift.y1}]);
+  for(var i=0;i<holes.length;i++){
+    var next=cutInterior(pts,holes[i]);
+    if(!next)return [];
+    pts=next;
+  }
+  return pts;
 }
 /* Label anchor inside the floor, clear of the lift void: the roomiest
    interior point, shifted left so the Dimension text sits inside. */
@@ -3647,11 +3828,11 @@ function bytesToLatin1(bytes){
     s+=String.fromCharCode.apply(null,bytes.subarray(i,i+32768));
   return s;
 }
-function stripStreamAppendage(bytes,pattern){
+function stripStreamAppendage(bytes,pattern,replace){
   /* true latin1 byte<->char mapping: TextDecoder('iso-8859-1') is really
      windows-1252 and would corrupt bytes 0x80-0x9F in the drawing stream */
   var text=bytesToLatin1(bytes);
-  var stripped=text.replace(pattern,'');
+  var stripped=text.replace(pattern,replace||'');
   if(stripped===text)return{data:bytes,changed:false};
   var out=new Uint8Array(stripped.length);
   for(var i=0;i<stripped.length;i++)out[i]=stripped.charCodeAt(i)&0xFF;
@@ -3680,12 +3861,22 @@ var AREA2D_FORMAT=
    outside its plan/paper, spiked, self-crossing or implausible at the
    drawing scale. Better no download than a wrong yellow polygon. */
 function assertExportable(doc,floors,scaleDenom){
-  /* The boundary is exported as drawn; the engineer reviews the
-     line himself. No detection flag blocks the download. */
-  var included=floors.filter(function(f){return f.include&&f.pts.length>=3;});
+  /* Keep dubious outlines out of the exported DWF. The owner can
+     explicitly exclude a floor if only a partial result is wanted. */
+  var included=floors.filter(function(f){return f.include;});
   if(!included.length)throw new Error('No floor boundary to save.');
   var placements=[];
-  included.forEach(function(f){placements=placements.concat(floorPlacements(f));});
+  included.forEach(function(f){
+    if(f.check&&f.check.length)throw new Error('No confirmed boundary for '+f.name+'.');
+    var copies=floorPlacements(f), measure=floorAreas(f,scaleDenom).net;
+    if(measure===null)throw new Error('No confirmed boundary for '+f.name+'.');
+    copies.forEach(function(copy){
+      var pts=dimensionPolygon(copy), denom=copy.scaleDenom||f.scaleDenom||scaleDenom||100;
+      if(pts.length<3||Math.abs(polyArea(pts)*denom*denom/1e6-measure)>0.0049)
+        throw new Error('Floor areas do not match between plan copies.');
+      placements.push(copy);
+    });
+  });
   return placements;
 }
 function newGuid(){
@@ -3798,7 +3989,7 @@ function ensureMarkup(doc){
     if(secAt<0&&doc.descriptorEntry)
       secAt=manifestAt(doc.descriptorEntry.name);
     var tocEnd=secAt>=0?manifest.indexOf('</'+mpx+'Toc>',secAt):-1;
-    if(tocEnd<0)tocEnd=manifest.indexOf('</'+mpx+'Toc>');
+    if(tocEnd<0)throw new Error('This drawing sheet could not be located in the DWF package.');
     if(tocEnd>=0){
       var resTags=additions.map(function(a){
         return '<'+mpx+'Resource role="'+a.role+'" mime="'+a.mime+
@@ -3826,6 +4017,7 @@ async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
      sheet frame is a detection/transform failure — writing it is
      what produced huge yellow rectangles far above the plans.
      Better no Dimension on that sheet than a wrong one. */
+  var expectedPlacements=placements.length;
   if(sheet.paper&&sheet.paper.w&&sheet.paper.h){
     var gk=sheet.geomK||1,sh=sheet.coordShift||{x:0,y:0};
     var px0=(sheet.paper.x0||0)*gk+sh.x,py0=(sheet.paper.y0||0)*gk+sh.y,
@@ -3835,31 +4027,14 @@ async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
       var ix=Math.max(0,Math.min(bb.x1,px0+pw)-Math.max(bb.x0,px0)),
           iy=Math.max(0,Math.min(bb.y1,py0+ph)-Math.max(bb.y0,py0));
       var overlap=(ix*iy)/Math.max(1,bb.w*bb.h);
-      if(overlap<0.35)return false;
+      if(overlap<0.985)return false;
       if(bb.w>1.15*pw||bb.h>1.15*ph)return false;
       var rectness=polyArea(pl.pts)/Math.max(1,bb.w*bb.h);
       if(rectness>0.97&&bb.w>0.92*pw&&bb.h>0.92*ph)return false;
-      /* layout frame inside a wide Model strip: near-perfect
-         rectangle far larger than the room labels it contains */
-      if(rectness>0.97&&bb.w>110&&bb.h>80&&sheet.texts){
-        var rooms=sheet.texts.filter(function(t){
-          return t.x>=bb.x0&&t.x<=bb.x1&&t.y>=bb.y0&&t.y<=bb.y1&&
-            isRoomText(t.text);});
-        if(rooms.length>=2){
-          var rx0=1e18,ry0=1e18,rx1=-1e18,ry1=-1e18;
-          rooms.forEach(function(t){
-            rx0=Math.min(rx0,t.x);ry0=Math.min(ry0,t.y);
-            rx1=Math.max(rx1,t.x);ry1=Math.max(ry1,t.y);});
-          var roomArea=Math.max(1,(rx1-rx0)*(ry1-ry0));
-          if(bb.w*bb.h>2.6*roomArea||
-             bb.w>1.9*Math.max(1,rx1-rx0)||
-             bb.h>1.9*Math.max(1,ry1-ry0))return false;
-        }
-      }
       return true;
     });
-    if(!placements.length)
-      return{newData:{},results:[],checks:[],mainUntouched:true,removed:0};
+    if(placements.length!==expectedPlacements)
+      throw new Error('No confirmed boundary on the drawing sheet.');
   }
   var doc={};Object.keys(sheet).forEach(function(k){doc[k]=sheet[k];});
   doc.entries=shared.entries;doc.manifestEntry=shared.manifestEntry;
@@ -3872,33 +4047,11 @@ async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
      yellow Dimension huge and above the plans on other files. */
   var paperUnitFactor=doc.paperUnitFactor||
     (doc.paper&&doc.paper.unitFactor)||1;
-  var markupAff=(doc.markupRes&&(doc.markupRes.a||doc.markupRes.scaleX))?
-    affineOf(doc.markupRes):{a:1e-5,b:0,c:0,d:1e-5,e:0,f:0};
+  var markupAff=doc.markupRes&&affineInvert(affineOf(doc.markupRes))?
+    affineOf(doc.markupRes):{a:1e-5/paperUnitFactor,b:0,c:0,d:1e-5/paperUnitFactor,e:0,f:0};
   var markupAffMm=affineScale(markupAff,paperUnitFactor);
-  /* Design Review markup units are fixed: 1e-5 mm per markup unit,
-     no flip, no offset — that is what a Dimension drawn and saved
-     in Design Review itself carries. Some plotted files declare a
-     different markup transform per section (another scale, a Y
-     flip, an origin offset); inverting that declared transform
-     threw the yellow Dimension huge and above the plans, because
-     the Area2D points (paper inches) and the markup stream then
-     land in different places. So when a section's declared markup
-     transform is not the canonical one, canonicalise BOTH sides
-     together: stream points in canonical markup units and the
-     descriptor transform rewritten to match (below). The stream
-     fill and the editable Area2D then coincide on the plan under
-     either reading of the descriptor. */
-  var markupInv=affineInvert(markupAffMm),markupTransformFixed=false;
-  var canonical=Math.abs(markupAffMm.a/1e-5-1)<0.02&&
-    Math.abs(markupAffMm.d/1e-5-1)<0.02&&
-    Math.abs(markupAffMm.b)<1e-7&&Math.abs(markupAffMm.c)<1e-7&&
-    Math.abs(markupAffMm.e)<0.01&&Math.abs(markupAffMm.f)<0.01;
-  if(!markupInv||!canonical||
-     !(doc.markupRes&&(doc.markupRes.a||doc.markupRes.scaleX))){
-    markupAffMm={a:1e-5,b:0,c:0,d:1e-5,e:0,f:0};
-    markupInv=affineInvert(markupAffMm);
-    markupTransformFixed=true;
-  }
+  var markupInv=affineInvert(markupAffMm);
+  if(!markupInv)throw new Error('Unsupported markup coordinates.');
   var coordShift=doc.coordShift||{x:0,y:0};
   var geomK=doc.geomK||1;
   /* Internal points may have been centred (coordShift) and unit-
@@ -3910,46 +4063,28 @@ async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
   function markRaw(p){var q=exportPt(p);
     return affineApply(markupInv,q.x,q.y);}
   function markPt(p){var r=markRaw(p);
-    return Math.round(r.x)+','+Math.round(r.y);}
+    var x=Math.round(r.x),y=Math.round(r.y);
+    if(!Number.isSafeInteger(x)||!Number.isSafeInteger(y)||
+       x<-2147483648||x>2147483647||y<-2147483648||y>2147483647)
+      throw new Error('A Dimension is outside the DWF coordinate range.');
+    return x+','+y;}
   var markupUnitMm=Math.sqrt(Math.abs(markupAffMm.a*markupAffMm.d-
     markupAffMm.b*markupAffMm.c))||1e-5;
   var fontHeight=Math.max(1,Math.round(3.52777/markupUnitMm));
-  function fmtInch(mm){return String(parseFloat((mm/25.4).toPrecision(9)));}
+  function fmtInch(mm){return String(parseFloat((mm/25.4).toPrecision(12)));}
 
-  /* --- strip earlier exports of this tool / sample Dimensions on the
-         architectural and area-calculation plans, so re-uploading the
-         exported file never duplicates a Dimension on either plan --- */
-  var mainStrip=stripStreamAppendage(doc.mainEntry.data,
-    /\(Layer \d+ 'AC_BOUNDARY_[^']*'\)\n(?:[^\n]*\n)*?(?=\(Layer \d+ 'AC_BOUNDARY_|\(EndOfDWF\))/g);
+  /* Existing drawing and manual dimensions are not ours to change.
+     Replace only markup nodes identified as this tool's earlier output. */
+  var knownNodes=new Set(),removedIds=[];
   var markupStrip=stripStreamAppendage(doc.markupEntry.data,
-    /\(Node \d+ 'AC_AREA_[^']*'\)\n(?:[^\n]*\n)*?(?=\(Node \d+ 'AC_AREA_|\(EndOfDWF\))/g);
+    /\(Node (\d+) 'AC_AREA_[A-Z0-9_]+'\)\n\(Color 255,255,0,127\)\nF\nP \d+ [-\d ,]+\nf\n\(Color 255,0,0,255\)\(Font \(Name 'MS Shell Dlg'\) \(Height \d+\)\)\n\(Text [-\d,]+ '~ \d+ sq units'\)\n/g,
+    function(block,id){knownNodes.add(id);return '';});
   var priv=dec.decode(doc.markupPrivateEntry.data);
   var obj=dec.decode(doc.objectDefEntry.data);
-  var floorBoxes=[];
-  placements.forEach(function(pl){
-    floorBoxes.push(pl.region||bbox(pl.pts));
-  });
-  function onFloorPlan(pointsAttr){
-    var nums=pointsAttr.trim().split(/\s+/).map(Number),xs=[],ys=[];
-    for(var i=0;i+1<nums.length;i+=2){xs.push(nums[i]*25.4);ys.push(nums[i+1]*25.4);}
-    if(!xs.length)return false;
-    var cx=(Math.min.apply(null,xs)+Math.max.apply(null,xs))/2*geomK+coordShift.x,
-        cy=(Math.min.apply(null,ys)+Math.max.apply(null,ys))/2*geomK+coordShift.y;
-    return floorBoxes.some(function(r){
-      return cx>=r.x0-10&&cx<=r.x1+10&&cy>=r.y0-10&&cy<=r.y1+10;});
-  }
-  var removedIds=[];
-  priv=priv.replace(/<Area2D\b[^>]*>[\s\S]*?<\/Area2D>|<Area2D\b[^>]*\/>/g,function(m){
-    var idM=m.match(/EPlotInstanceID="__Markup_Instance_Id__(\d+)"/);
-    var ptsM=m.match(/Points="([^"]*)"/);
-    if(idM&&ptsM&&onFloorPlan(ptsM[1])){removedIds.push(idM[1]);return '';}
+  priv=priv.replace(/<Area2D\b[^>]*\/>|<Area2D\b[^>]*>[\s\S]*?<\/Area2D>/g,function(m){
+    var id=(attr(m.slice(0,m.indexOf('>')+1),'EPlotInstanceID')||'').match(/^__Markup_Instance_Id__(\d+)$/);
+    if(id&&knownNodes.has(id[1])){removedIds.push(id[1]);return '';}
     return m;
-  });
-  /* legacy invented <Dimension> elements from older exports of this tool */
-  priv=priv.replace(/<Dimension\b[^>]*>[\s\S]*?<\/Dimension>/g,function(m){
-    var idM=m.match(/EPlotInstanceID="__Markup_Instance_Id__(\d+)"/);
-    if(idM)removedIds.push(idM[1]);
-    return '';
   });
   removedIds.forEach(function(id){
     obj=obj.replace(new RegExp(
@@ -3960,15 +4095,13 @@ async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
   var markupW2dId=(doc.markupRes&&doc.markupRes.objectId)||'';
   if(/<MarkupPrivate\b/.test(priv)){
     priv=priv.replace(/<MarkupPrivate\b[^>]*>/,function(tag){
-      if(/Version="[^"]*"/.test(tag))tag=tag.replace(/Version="[^"]*"/,'Version="14.0.0.177"');
-      else tag=tag.replace('<MarkupPrivate','<MarkupPrivate Version="14.0.0.177"');
-      if(/CompatibleVersion="[^"]*"/.test(tag))
-        tag=tag.replace(/CompatibleVersion="[^"]*"/,'CompatibleVersion="4.1.0.0"');
-      else tag=tag.replace(/>$/,' CompatibleVersion="4.1.0.0">');
-      if(!/MarkupW2dId="[^"]+"/.test(tag)&&markupW2dId)
-        tag=tag.replace(/>$/,' MarkupW2dId="'+markupW2dId+'">');
+      tag=setAttr(tag,'Version','14.0.0.177');
+      tag=setAttr(tag,'CompatibleVersion','4.1.0.0');
+      if(!attr(tag,'MarkupW2dId')&&markupW2dId)tag=setAttr(tag,'MarkupW2dId',markupW2dId);
       return tag;
     });
+    if(/<MarkupPrivate\b[^>]*\/>/.test(priv))
+      priv=priv.replace(/(<MarkupPrivate\b[^>]*?)\/>/,'$1></MarkupPrivate>');
   }else{
     priv='<MarkupPrivate Version="14.0.0.177" CompatibleVersion="4.1.0.0"'+
       (markupW2dId?' MarkupW2dId="'+markupW2dId+'"':'')+'></MarkupPrivate>';
@@ -4021,7 +4154,7 @@ async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
        in exported paper coordinates, not calibrated internal ones */
     var sqUnits=Math.round(netPaperMm2/(geomK*geomK)*10000);
     var dimName='Dimension:~ '+sqUnits+' sq units';
-    var anchor=labelAnchor(f.pts,liftRectOf(f));
+    var anchor=labelAnchor(dimPts,null);
     var nodeId=allocNodeId();
     markupText+="\n(Node "+nodeId+" 'AC_AREA_"+f.suffix+"')\n"+
       '(Color 255,255,0,127)\nF\nP '+dimPts.length+' '+dimPts.map(markPt).join(' ')+'\n'+
@@ -4057,7 +4190,7 @@ async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
       '</Properties></Instance>';
     results.push({key:f.floor.key,kind:f.kind,name:f.name,label:label,netM2:netM2,
       sqUnits:sqUnits,nodeId:nodeId,points:dimPts.length,scaleDenom:denom,
-      anchorInside:pointInPoly(anchor,f.pts),
+      anchorInside:pointInPoly(anchor,dimPts),
       liftExcluded:!!liftRectOf(f)});
   });
 
@@ -4074,7 +4207,6 @@ async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
       '<Instances>'+instances+'</Instances></PageObjectDefinition>';
 
   var newData={};
-  if(mainStrip.changed)newData[doc.mainEntry.name]=mainStrip.data;
   newData[doc.markupEntry.name]=insertBeforeEnd(markupStrip.data,markupText);
   newData[doc.markupPrivateEntry.name]=enc.encode(priv);
   newData[doc.objectDefEntry.name]=enc.encode(obj);
@@ -4125,30 +4257,18 @@ async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
    [doc.markupPrivateEntry,doc.markupPrivateRes]].forEach(function(pair){
     if(pair[0])resHintByName[pair[0].name]=pair[1]||null;
   });
-  if(markupTransformFixed&&doc.markupEntry){
-    var mScale=String(1e-5/paperUnitFactor);
-    var mTransform='transform="'+mScale+' 0 0 0 0 '+mScale+
-      ' 0 0 0 0 1 0 0 0 0 1"';
-    descriptor=editResourceTag(descriptor,doc.markupEntry.name,
-      function(tag){
-        if(/transform="[^"]*"/.test(tag))
-          return tag.replace(/transform="[^"]*"/,mTransform);
-        return tag.replace(/(\/?>)$/,' '+mTransform+'$1');
-      },doc.markupRes);
-  }
   /* refresh size attributes in descriptor for every changed resource */
   Object.keys(newData).forEach(function(name){
+    if(name===(doc.manifestEntry&&doc.manifestEntry.name))return;
+    var updated=false;
     descriptor=editResourceTag(descriptor,name,function(tag){
-      if(/size="\d+"/.test(tag))
-        return tag.replace(/size="\d+"/,'size="'+newData[name].length+'"');
-      return tag.replace(/(\/?>)$/,' size="'+newData[name].length+'"$1');
+      updated=true;return setAttr(tag,'size',newData[name].length);
     },resHintByName[name]);
+    if(!updated)throw new Error('A DWF markup resource could not be registered on its sheet.');
   });
   newData[doc.descriptorEntry.name]=enc.encode(descriptor);
 
-  /* --- self-checks: recorded for diagnosis, never blocking. The
-     engineer reviews the line himself; a check must not silently
-     eat the download. --- */
+  /* Verify that the redundant native markup representations agree. */
   var checks=[];
   function check(ok,msg){checks.push((ok?'OK: ':'FAIL: ')+msg);}
   check(!/Locked|Editable|CanDelete|IsLocked/.test(privateDims+instances),
@@ -4170,8 +4290,8 @@ async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
   check(pCountsOk,'every polygon point count matches its points exactly');
   check(markupText.indexOf('{')<0&&markupText.indexOf('}')<0,
     'balanced braces in the markup stream appendage (no extra })');
-  check(!mainStrip.changed||bytesToLatin1(mainStrip.data).indexOf('AC_BOUNDARY_')<0,
-    'main graphics stream carries no fixed yellow overlay or Area label');
+  check(!newData[doc.mainEntry.name],
+    'main graphics are byte-identical to the input');
   results.forEach(function(r){
     var m=privateDims.match(new RegExp(
       'Points="([^"]*)" EPlotInstanceID="__Markup_Instance_Id__'+r.nodeId+'"'));
@@ -4192,7 +4312,8 @@ async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
     check(r.anchorInside,r.name+' Dimension label sits inside the boundary');
     var twin=results.filter(function(o){
       return o.key===r.key&&o.kind!==r.kind;})[0];
-    if(twin)check(Math.abs(twin.netM2-r.netM2)<0.005&&twin.sqUnits===r.sqUnits,
+    if(twin)check(Math.abs(twin.netM2-r.netM2)<0.005&&
+      (Math.abs(twin.scaleDenom-r.scaleDenom)>0.001||twin.sqUnits===r.sqUnits),
       r.name+' area equals the other plan ('+r.netM2.toFixed(2)+' m² both)');
   });
   placements.forEach(function(pl){
@@ -4209,7 +4330,7 @@ async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
   if(doc._manifestChanged&&doc.manifestEntry)
     newData[doc.manifestEntry.name]=doc.manifestEntry.data;
   return{newData:newData,results:results,checks:checks,
-    mainUntouched:!mainStrip.changed,removed:removedIds.length};
+    mainUntouched:true,removed:removedIds.length};
 }
 async function buildDWF(doc,floors,scaleDenom){
   var placements=assertExportable(doc,floors,scaleDenom);
@@ -4226,6 +4347,8 @@ async function buildDWF(doc,floors,scaleDenom){
     var r=await buildSheetDWF(sheets[si],sheetPlacements,sheetFloors,
       scaleDenom,shared);
     Object.keys(r.newData).forEach(function(k){allNewData[k]=r.newData[k];});
+    if(r.checks.some(function(c){return c.startsWith('FAIL: ');}))
+      throw new Error('The editable Dimension could not be checked.');
     allResults=allResults.concat(r.results);
     allChecks=allChecks.concat(r.checks);
     removed+=r.removed;
@@ -4239,9 +4362,10 @@ async function buildDWF(doc,floors,scaleDenom){
     return{name:en.name,data:en.rawComp||new Uint8Array(0),
       compData:en.rawComp,method:en.method,crc:en.crc,size:en.size};
   });
-  var zip=await zipPackage(entries,doc.prefix.length);
-  var out=new Uint8Array(doc.prefix.length+zip.length);
-  out.set(doc.prefix,0);out.set(zip,doc.prefix.length);
+  var prefix=new TextEncoder().encode('(DWF V06.20)');
+  var zip=await zipPackage(entries,prefix.length);
+  var out=new Uint8Array(prefix.length+zip.length);
+  out.set(prefix,0);out.set(zip,prefix.length);
   return{bytes:out,hasMarkup:true,results:allResults,checks:allChecks,
     mainUntouched:mainUntouched,removed:removed};
 }
@@ -4283,19 +4407,19 @@ var Core={parseDWF:parseDWF,detectFloors:detectFloors,detectAllFloors:detectAllF
   flattenShallowSteps:flattenShallowSteps,dimensionPolygon:dimensionPolygon,
   boundaryProblems:boundaryProblems,assertExportable:assertExportable,
   floorKeyFromText:floorKeyFromText,normalizeDrawText:normalizeDrawText,
-  labelAnchor:labelAnchor,ensureMarkup:ensureMarkup};
+  labelAnchor:labelAnchor,ensureMarkup:ensureMarkup,whipDictionary:WhipZlib.getDictionary};
 if(typeof window!=='undefined')window.Polyline4MEWCore=Core;
 if(typeof module!=='undefined'&&module.exports)module.exports=Core;
 
 /* ============================ UI ============================ */
 /* Upload, floors/areas, download. No drawing preview. */
 if(typeof document==='undefined'||!$('fileInput'))return;
-var state={doc:null,floors:[],scale:100,fileName:''};
+var state={doc:null,floors:[],scale:100,fileName:'',upload:0,saving:false};
 function setStatus(msg){
   var el=$('status');el.textContent=msg||'';
   el.className='status'+(msg?' show':'');
 }
-function fmt(n){return n.toFixed(2);}
+function fmt(n){return Number.isFinite(n)?n.toFixed(2):'—';}
 function renderFloors(){
   var box=$('floorList');
   if(!state.floors.length){
@@ -4307,7 +4431,9 @@ function renderFloors(){
       var div=document.createElement('div');
       div.className='floor'+(f.include?'':' off');
       div.innerHTML='<div class="name"><span>'+xmlEsc(f.name+
-          (f.areaOnly?' — Area Plan':''))+'</span><span>Area = '+fmt(a.net)+' m²</span></div>'+
+          (f.areaOnly?' — Area Plan':''))+'</span><span>'+
+          ((f.check&&f.check.length)||a.net===null?'No confirmed outline':
+           !f.scaleFound?'Set scale for m²':'Area = '+fmt(a.net)+' m²')+'</span></div>'+
         ((f.sheetName||(f.scaleDenom&&f.scaleDenom!==100))?
           '<div class="nums">'+xmlEsc(f.sheetName||'')+
           ((f.sheetName&&f.scaleDenom&&f.scaleDenom!==100)?' · ':'')+
@@ -4328,35 +4454,35 @@ function renderFloors(){
       box.appendChild(div);
     });
   }
-  var total=0;
+  var total=0,complete=true,n=0;
   state.floors.forEach(function(f){
-    if(f.include)total+=floorAreas(f,state.scale).net;
+    if(!f.include)return;n++;
+    var a=floorAreas(f,state.scale);
+    if(!f.scaleFound||(f.check&&f.check.length)||a.net===null)complete=false;
+    else total+=a.net;
   });
-  $('totalLine').textContent=state.floors.length?'Total Area = '+fmt(total)+' m²':'';
+  $('totalLine').textContent=n&&complete?'Total Area = '+fmt(total)+' m²':'';
+  $('dlDwf').disabled=!state.doc||!n||state.saving||state.floors.some(function(f){
+    return f.include&&((f.check&&f.check.length)||floorAreas(f,state.scale).net===null);});
 }
 async function loadFile(file){
   if(!file)return;
-  state.fileName=file.name;
+  var upload=++state.upload;
+  state.doc=null;state.floors=[];state.fileName='';renderFloors();
   setStatus('Reading…');
   try{
     var buf=await file.arrayBuffer();
     var doc=await parseDWF(buf);
+    if(upload!==state.upload)return;
     var det=detectAllFloors(doc);
+    state.fileName=file.name;
     state.doc=doc;state.floors=det.floors;
-    state.scale=det.scaleDenom;$('scaleInput').value=det.scaleDenom;
+    state.scale=det.scaleDenom;$('scaleInput').value=det.scaleFound?Number(det.scaleDenom.toFixed(3)):'';
     renderFloors();
-    var total=state.floors.reduce(function(s,f){
-      return s+(f.include?floorAreas(f,state.scale).net:0);},0);
-    setStatus(state.floors.length?
-      'Done — '+det.floors.length+' floors'+
-      ((doc.sheets&&doc.sheets.length>1)?
-        ' on '+doc.sheets.length+' sheets':'')+
-      ' · Total Area = '+fmt(total)+' m²'+
-      (det.scaleDenom!==100?' · Scale 1:'+det.scaleDenom:''):
-      'No floor plan found in this file.');
+    setStatus(state.floors.length?'DWF loaded':'No floor outlines found');
   }catch(err){
-    setStatus('Could not read this file: '+
-      (err&&err.message?err.message:err));
+    if(upload!==state.upload)return;
+    setStatus('No DWF loaded');
   }
 }
 var drop=$('dropZone'),input=$('fileInput');
@@ -4366,9 +4492,12 @@ input.addEventListener('change',function(){loadFile(input.files[0]);input.value=
 drop.addEventListener('drop',function(e){loadFile(e.dataTransfer.files[0]);});
 $('scaleInput').addEventListener('change',function(){
   var v=parseFloat($('scaleInput').value);
-  if(v>0){
+  if(Number.isFinite(v)&&v>=1&&v<=2000){
     state.scale=v;
-    state.floors.forEach(function(f){f.scaleDenom=v;});
+    state.floors.forEach(function(f){
+      if(f.areaSheetPlan)f.areaSheetPlan.scaleDenom*=v/f.scaleDenom;
+      f.scaleDenom=v;f.scaleFound=true;
+    });
     renderFloors();
   }
 });
@@ -4387,14 +4516,17 @@ $('dlDwf').onclick=async function(){
     return;
   }
   try{
-    setStatus('Saving…');
+    if(state.saving)return;
+    state.saving=true; renderFloors(); setStatus('Saving…');
+    var upload=state.upload;
     var res=await buildDWF(state.doc,state.floors,state.scale);
+    if(upload!==state.upload)return;
     var base=(state.fileName||'drawing').replace(/\.(dwf|dwfx|w2d)$/i,'');
     download(res.bytes,base+'_Polyline4MEW.dwf','application/octet-stream');
     setStatus('DWF downloaded ✓ — check your Downloads folder.');
   }catch(err){
-    setStatus('Download failed: '+(err&&err.message?err.message:err));
-  }
+    if(upload===state.upload)setStatus('No DWF exported');
+  }finally{state.saving=false;renderFloors();}
 };
 renderFloors();
 })();
