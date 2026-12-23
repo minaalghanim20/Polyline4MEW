@@ -411,10 +411,23 @@ function isOutdoorText(s){
 }
 function isLiftText(s){return textMatches(s,RE_LIFT);}
 function isRoomText(s){return !isOutdoorText(s)&&textMatches(s,RE_ROOM);}
+/* Older AutoCAD Arabic SHX fonts store Arabic glyphs using keyboard
+   assignments in a Latin-looking record. Treat only known CAD heading
+   stems as this encoding, never try to translate arbitrary Latin text. */
+function legacyAreaTitle(raw){
+  var s=String(raw==null?'':raw).trim();
+  if(!/^lshp[mi]\s+gg\],v\s+/i.test(s))return null;
+  var k=s.replace(/^lshp[mi]\s+gg\],v\s+/i,'').trim().toUpperCase();
+  var byWord={'HBVQD':'GROUND','HB,G':'FIRST','HGEHKD':'SECOND','HGEHGE':'THIRD',
+    'HGVHFU':'FOURTH','HGOHLS':'FIFTH','HGS],HF':'BASEMENT','HGSV]HF':'BASEMENT'};
+  return byWord[k]||null;
+}
 /* Floor key from one title text (English or Arabic), or null.
    Returns {key,isArea,plan}. Elevations/sections/site plans and
    room labels that merely mention a floor are rejected. */
 function floorKeyFromText(rawText){
+  var legacy=legacyAreaTitle(rawText);
+  if(legacy)return{key:legacy,isArea:true,plan:true,calcSchedule:true};
   var ORDINAL={'1ST':'FIRST','2ND':'SECOND','3RD':'THIRD','4TH':'FOURTH',
     '5TH':'FIFTH','6TH':'SIXTH','7TH':'SEVENTH','8TH':'EIGHTH',
     '9TH':'NINTH','10TH':'TENTH'};
@@ -437,8 +450,12 @@ function floorKeyFromText(rawText){
   for(var vi=0;vi<vs.length;vi++){
     var s=vs[vi],m,key=null;
     if(/ELEVATION|SECTION|واجهه|قطاع|مقطع|منظور|تفصيله|جدول/.test(s))continue;
-    var isArea=/\bAREA\b|CALCULATION|مساحات|حساب المساح|مساحه التكييف|تكييف/.test(s);
-    var plan=/\b(PLAN|CALCULATION)\b|مسقط|مخطط|حساب/.test(s);
+    // A standalone “floor area” heading often names the calculation drawing
+    // in Arabic, without the word “plan”. Do not confuse it with a room label.
+    var arAreaTitle=/(?:^|\s)(?:مساحه|مساحه التكييف)\s+(?:(?:ل?لدور|الدور|دور|ل?لطابق|الطابق|طابق)\s*|(?:ال)?(?:سرداب|بدروم|قبو|ارضي|اول|ثاني|ثالث|رابع|خامس)(?:\s|$))/.test(s)||
+      /(?:الدور|دور|الطابق|طابق)\s+[^\s]+\s+مساحه(?:\s|$)/.test(s);
+    var isArea=arAreaTitle||/\bAREA\b|CALCULATION|مساحات|حساب(?:ات)?\s+المساح|مساحه التكييف|تكييف/.test(s);
+    var plan=arAreaTitle||/\b(PLAN|CALCULATION)\b|مسقط|مخطط|حساب/.test(s);
     /* English */
     m=s.match(/\b(BASEMENT|GROUND|FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH)\b[^A-Z0-9]*(?:FL\.?|FLR\.?|FLOOR)?\s*(?:AREA\s*(?:PLAN|CALCULATION)?|PLAN)\b/);
     if(m)key=m[1];
@@ -467,7 +484,7 @@ function floorKeyFromText(rawText){
       var startsTitle=/^[^؀-ۿA-Z0-9]{0,3}(مسقط|مخطط|الدور|دور|الطابق|طابق|السرداب|سرداب|البدروم|القبو|الارضي|الاول|الثاني|الثالث|الرابع|الخامس)/.test(s);
       var sitePlan=/(موقع عام|المسقط العام|مسقط الموقع|مخطط الموقع)/.test(s)&&
         !/(الدور|طابق|ارضي|سرداب)/.test(s);
-      if(!sitePlan&&(hasPlanWord||startsTitle||
+      if(!sitePlan&&(arAreaTitle||hasPlanWord||startsTitle||
           (s.length<=22&&!RE_ROOM.test(s)))){
         for(var ai=0;ai<AR_ORDINAL.length;ai++){
           if(AR_ORDINAL[ai][1].test(s)){key=AR_ORDINAL[ai][0];break;}
@@ -2013,7 +2030,7 @@ function excludeVoidUnderWC(pts,maps,texts,region,u){u=u||1;
 }
 
 
-function unionPolygons(polys){
+function unionPolygons(polys,subtract){
   var segs=[];
   polys.forEach(function(poly){
     for(var i=0;i<poly.length;i++){
@@ -2057,9 +2074,10 @@ function unionPolygons(polys){
     var dx=e.b.x-e.a.x,dy=e.b.y-e.a.y,L=Math.hypot(dx,dy);
     var nx=-dy/L*0.02,ny=dx/L*0.02;
     function insideAny(px,py){
-      for(var i=0;i<polys.length;i++)
-        if(pointInPoly({x:px,y:py},polys[i]))return true;
-      return false;
+      var p={x:px,y:py};
+      if(subtract)return pointInPoly(p,polys[0])&&
+        !polys.slice(1).some(function(poly){return pointInPoly(p,poly);});
+      return polys.some(function(poly){return pointInPoly(p,poly);});
     }
     var left=insideAny(mx+nx,my+ny),right=insideAny(mx-nx,my-ny);
     if(left===right)return;
@@ -2285,6 +2303,146 @@ function inBox(p,b,t){
 /* ---- floor detection ---- */
 var FLOOR_ORDER={'BASEMENT':0,'GROUND':1,'FIRST':2,'SECOND':3,'THIRD':4,'FOURTH':5,'FIFTH':6,'SIXTH':7,'SEVENTH':8,'EIGHTH':9,'NINTH':10,'TENTH':11};
 function floorTitle(key){return key.charAt(0)+key.slice(1).toLowerCase()+' Floor';}
+/* Some calculation drawings give a plain gross outline and separate
+   lettered deductions, with the corresponding written totals off the
+   plan. Use those source contours only after both the schedule and the
+   architectural linework independently confirm the same placement. */
+function schedulePair(f,label,doc,outlines){
+  var u=label.u,unit=label.scaleDenom*label.scaleDenom/1e6,r=label._region;
+  var tx=doc.texts.filter(function(t){return t.x>=label.x-132*u&&t.x<=label.x+20*u&&
+    t.y<label.y-15*u&&t.y>=label.y-137*u;});
+  function number(s){var m=String(s).match(/^\s*(\d{1,5}\.\d\d)\s*$/);return m?+m[1]:NaN;}
+  var totals=[], aValues=[];
+  tx.forEach(function(t){
+    var s=t.text.trim().toUpperCase();
+    var dst=/^TOTAL[. ]*$/.test(s)?totals:/^A\)$/.test(s)?aValues:null;
+    if(dst)tx.forEach(function(p){
+      var a=number(p.text);
+      if(a>0&&p.x>t.x+10*u&&p.x<t.x+110*u&&Math.abs(p.y-t.y)<=4.2*u)dst.push(a);
+    });
+  });
+  if(totals.length<2||!aValues.length||!tx.some(function(t){return /\d\.\d\d\s*[xX×]\s*\d/.test(t.text);}))return null;
+  function agrees(a,b){return Math.abs(a-b)<=Math.max(0.055,b*0.0006);}
+  var geometries=[], seen=new Set();
+  outlines.forEach(function(p){
+    if(p._rawBbox&&!inBox({x:p._rawBbox.cx,y:p._rawBbox.cy},r)||p.pts.length>48)return;
+    var pts=cleanPoly(p.pts), b=bbox(pts),m2=polyArea(pts)*unit;
+    if(pts.length<4||m2<0.6||!pts.every(function(q){return inBox(q,r);}))return;
+    var tag=[b.x0,b.x1,b.y0,b.y1,m2].map(function(n){return Math.round(n*35);}).join(',');
+    if(seen.has(tag))return;seen.add(tag);
+    geometries.push({pts:pts,b:b,m2:m2,linework:!!p.linework});
+  });
+  var gross=geometries.filter(function(g){return g.m2>=32&&g.b.w>40*u&&g.b.h>40*u&&
+    totals.some(function(a){return agrees(g.m2,a);});});
+  var archRegion=f.region, k=label.scaleDenom/f.scaleDenom, au=100/f.scaleDenom, ranked=[];
+  if(!(k>0.05&&k<20)||!archRegion)return null;
+  var local=doc.segs.filter(function(s){return Math.max(s[0],s[2])>=archRegion.x0&&Math.min(s[0],s[2])<=archRegion.x1&&
+    Math.max(s[1],s[3])>=archRegion.y0&&Math.min(s[1],s[3])<=archRegion.y1&&Math.hypot(s[2]-s[0],s[3]-s[1])>=2*au;});
+  var archRooms=doc.texts.filter(function(t){return inBox(t,archRegion)&&isRoomText(t.text);});
+  if(archRooms.length<2)return null;
+  var v=new Map(),h=new Map();
+  function lineTo(map,coord,start,end){
+    var n=Math.round(coord/(0.085*au)), old=map.get(n),len=end-start;
+    if(!old){old={n:coord,len:len,iv:[]};map.set(n,old);}
+    if(len>old.len){old.n=coord;old.len=len;}old.iv.push([start,end]);
+  }
+  local.forEach(function(s){
+    if(Math.abs(s[0]-s[2])<0.12*au&&Math.abs(s[1]-s[3])>8*au)lineTo(v,s[0],Math.min(s[1],s[3]),Math.max(s[1],s[3]));
+    if(Math.abs(s[1]-s[3])<0.12*au&&Math.abs(s[0]-s[2])>8*au)lineTo(h,s[1],Math.min(s[0],s[2]),Math.max(s[0],s[2]));
+  });
+  var old=bbox(f.pts), pad=75*au;
+  function offsets(g,axis,lines){
+    var votes=new Map();
+    for(var i=0;i<g.pts.length;i++){
+      var a=g.pts[i],b=g.pts[(i+1)%g.pts.length],z=axis==='x'?'y':'x',len=Math.abs(b[z]-a[z])*k;
+      if(len<8*au||Math.abs(b[axis]-a[axis])*k>0.15*au)continue;
+      lines.forEach(function(o){
+        if(o.n<old[axis+'0']-pad||o.n>old[axis+'1']+pad)return;
+        var s=o.n-a[axis]*k, q=Math.round(s/(0.16*au));
+        var ivLo=axis==='x'?old.y0:old.x0,ivHi=axis==='x'?old.y1:old.x1;
+        var weight=Math.min(len,unionCoverage(o.iv,ivLo-pad,ivHi+pad));
+        if(weight<4*au)return;
+        var p=votes.get(q);
+        if(!p){p={d:s,score:0,strongest:0};votes.set(q,p);}
+        p.score+=weight;
+        if(p.strongest<weight){p.d=s;p.strongest=weight;}
+      });
+    }
+    return Array.from(votes.values()).sort(function(a,b){return b.score-a.score;}).slice(0,18);
+  }
+  gross.slice(0,12).forEach(function(g){
+    var ls=doc.texts.filter(function(t){return /^[A-Z]$/.test(t.text.trim())&&inBox(t,g.b)&&pointInPoly(t,g.pts);});
+    var deductions=[],dedup=new Set(), markedA=null, ambiguous=false;
+    ls.forEach(function(t){
+      var name=t.text.trim();
+      var opt=geometries.filter(function(q){return q.m2<g.m2*0.38&&inBox(t,q.b)&&pointInPoly(t,q.pts)&&
+        q.pts.every(function(p){return pointInOrOn(p,g.pts,0.06*u);})&&
+        (name!=='A'||aValues.some(function(a){return agrees(q.m2,a);}));})
+        .sort(function(a,b){return a.linework-b.linework||a.m2-b.m2;});
+      if(!opt.length){if(name==='A')ambiguous=true;return;}
+      var q=opt[0];
+      if(name==='A'){
+        if(markedA&&markedA!==q)ambiguous=true;
+        markedA=q;
+      }
+      if(!dedup.has(q)){dedup.add(q);deductions.push(q);}
+    });
+    if(ambiguous||!markedA||!totals.some(function(a){return agrees(deductions.reduce(function(sum,q){return sum+q.m2;},0),a);}))return;
+    function map(dx,dy,p){return{x:p.x*k+dx,y:p.y*k+dy};}
+    var xs=offsets(g,'x',v),ys=offsets(g,'y',h),match=[];
+    xs.forEach(function(x){ys.forEach(function(y){
+      var mapped=g.pts.map(function(p){return map(x.d,y.d,p);});
+      if(!mapped.every(function(p){return inBox(p,archRegion,4*au);}))return;
+      var cov=polygonSupported(mapped,local,au);
+      if(cov<0.72)return;
+      var rooms=archRooms.filter(function(t){return pointInPoly(t,mapped);}).length;
+      if(rooms<2)return;
+      match.push({dx:x.d,dy:y.d,score:cov+Math.min(rooms,20)*0.001,cov:cov});
+    });});
+    match.sort(function(a,b){return b.score-a.score;});
+    var m=match[0];if(!m)return;
+    if(match.some(function(o){return Math.hypot(o.dx-m.dx,o.dy-m.dy)>2.3*au&&o.score>m.score-0.028;}))return;
+    var b=markedA.b, ra=polyArea(markedA.pts)/(b.w*b.h);
+    if(ra<0.98||b.w<7*u||b.h<7*u||b.w>35*u||b.h>35*u||b.w/b.h>1.45||b.h/b.w>1.45)return;
+    var cut=g.pts,holes=[];
+    for(var i=0;i<deductions.length;i++){
+      var q=deductions[i];if(q===markedA)continue;
+      if(q.pts.every(function(t){return pointInPoly(t,cut)&&!pointOnBoundary(t,cut,0.05*u);}))holes.push(q.pts);
+      else{
+        var next=unionPolygons([cut,q.pts],true);
+        if(!next||!agrees((polyArea(cut)-polyArea(next))*unit,q.m2))return;
+        cut=cleanPoly(next);
+      }
+    }
+    var arch= cut.map(function(p){return map(m.dx,m.dy,p);});
+    var archHoles=holes.map(function(hole){return hole.map(function(p){return map(m.dx,m.dy,p);});});
+    var original=g.pts.map(function(p){return map(m.dx,m.dy,p);});
+    if(archRooms.some(function(t){return pointInPoly(t,original)&&
+      (!pointInPoly(t,arch)||archHoles.some(function(hole){return pointInPoly(t,hole);}));}))return;
+    var outdoors=doc.texts.filter(function(t){return inBox(t,archRegion)&&isOutdoorText(t.text)&&
+      pointInPoly(t,arch)&&!archHoles.some(function(hole){return pointInPoly(t,hole);});});
+    if(outdoors.length)return;
+    var lo=map(m.dx,m.dy,{x:b.x0,y:b.y0}),hi=map(m.dx,m.dy,{x:b.x1,y:b.y1});
+    var lift={x0:lo.x,y0:lo.y,x1:hi.x,y1:hi.y,on:f.key!=='GROUND'&&f.key!=='BASEMENT'};
+    if(polygonSupported(markedA.pts.map(function(p){return map(m.dx,m.dy,p);}),local,au)<0.65)return;
+    var floor={pts:arch,holes:archHoles,lift:lift};
+    if(!dimensionPolygon(floor).length||boundaryProblems(arch,archRegion,f.scaleDenom).length)return;
+    ranked.push({floor:floor,placement:placementAt(floor,{k:1/k,dx:-m.dx/k,dy:-m.dy/k},r,doc.sheetIndex||0,label.scaleDenom),
+      score:m.score,shaft:lift,offset:{x:(lo.x-old.x0)/au,y:(lo.y-old.y0)/au}});
+  });
+  ranked.sort(function(a,b){return b.score-a.score;});
+  return ranked[0]||null;
+}
+function pointOnBoundary(p,pts,tol){
+  for(var i=0;i<pts.length;i++){
+    var a=pts[i],b=pts[(i+1)%pts.length],dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy;
+    if(!l)continue;
+    var d=clamp(((p.x-a.x)*dx+(p.y-a.y)*dy)/l,0,1);
+    if(Math.hypot(p.x-a.x-d*dx,p.y-a.y-d*dy)<=tol)return true;
+  }
+  return false;
+}
+
 function detectFloors(doc){
   var warnings=doc.warnings.slice();
   if(doc.unreadable)return{floors:[],scaleDenom:100,scaleFound:false,warnings:warnings,labels:[]};
@@ -2295,7 +2453,7 @@ function detectFloors(doc){
       return l.key===found.key&&l.isArea===found.isArea&&
         Math.hypot(l.x-x,l.y-y)<3;});
     if(!dup)labels.push({key:found.key,isArea:found.isArea,x:x,y:y,
-      raw:raw,plan:found.plan});
+      raw:raw,plan:found.plan,calcSchedule:!!found.calcSchedule});
   }
   doc.texts.forEach(function(t){
     addLabel(floorKeyFromText(t.text),t.x,t.y,t.text);
@@ -2309,7 +2467,7 @@ function detectFloors(doc){
     var shorts=doc.texts.filter(function(t){
       var n=normalizeDrawText(t.text);
       return n.length>=2&&n.length<=34&&
-        /(مسقط|مخطط|الدور|دور|طابق|ارضي|الاول|الثاني|الثالث|الرابع|الخامس|السادس|سرداب|بدروم|قبو|مساحات|حساب|PLAN|FLOOR|GROUND|BASEMENT|FIRST|SECOND|THIRD|FOURTH|FIFTH|AREA)/.test(n);
+        /(مسقط|مخطط|الدور|دور|طابق|ارضي|الاول|الثاني|الثالث|الرابع|الخامس|السادس|سرداب|بدروم|قبو|مساح[ههات]|حساب|PLAN|FLOOR|GROUND|BASEMENT|FIRST|SECOND|THIRD|FOURTH|FIFTH|AREA)/.test(n);
     }).slice().sort(function(a,b){return a.y-b.y||a.x-b.x;});
     for(var i=0;i<shorts.length;i++){
       var group=[shorts[i]];
@@ -2423,6 +2581,18 @@ function detectFloors(doc){
       halfW=Math.min(650*u,nearest/2);
       if(doc.paper&&doc.paper.h>450*u)
         regionH=Math.min(950*u,Math.max(300*u,doc.paper.h*0.92));
+    }
+    if(label.calcSchedule){
+      // The heading belongs to the table at the upper left of its plot;
+      // the drawing is to one side and below, sometimes outside the frame.
+      var dec=null;
+      scaleMarks.forEach(function(m){
+        var dx=m.x-label.x,dy=m.y-label.y,d=Math.hypot(dx,dy);
+        if(Math.abs(dx)<120*u&&dy<=12*u&&dy>=-34*u&&(!dec||d<dec.d))dec={d:d,denom:m.denom};
+      });
+      if(dec){label.scaleDenom=dec.denom;label.u=u=100/dec.denom;}
+      var rr={x0:label.x+35*u,x1:label.x+370*u,y0:label.y-410*u,y1:label.y+18*u};
+      return rr;
     }
     /* never let the region run far off the paper */
     var r={x0:label.x-halfW,x1:label.x+halfW,
@@ -2770,11 +2940,8 @@ function detectFloors(doc){
     return doc.texts.filter(function(t){
       return inRegion(t,region)&&pointInPoly(t,pts)&&pred(t.text);}).length;
   }
-  /* Outline choice: the building outline contains the room labels
-     (and the external sitting); a plot/garden outline also takes in
-     the garden/pool. Prefer the outline with the rooms and without
-     garden/pool over simply the largest outline. With no room
-     labels as evidence (area-calculation plans), keep the largest. */
+  /* Prefer actual enclosed rooms over the plot boundary, which
+     can include gardens, pools and outdoor sitting. */
   function bestCandidate(label){
     if(!label||!label._cand.length)return null;
     var best=null,bestScore=-1e18;
@@ -2808,9 +2975,7 @@ function detectFloors(doc){
        Score every architectural × area-plan title pair by the room
        labels inside the area outline translated by that pair's
        offset: the pair whose outline lands on the building wins.
-       Garden/pool inside counts against a pair; the external
-       sitting inside counts for it. With no room labels as
-       evidence, the previous best-label choice stands. */
+       With no room labels as evidence, use the ordinary title ranking. */
     if(archGroup.length&&areaGroup.length){
       var bestPair=null;
       function planTitleGeometry(a,ar,ac){
@@ -2886,7 +3051,7 @@ function detectFloors(doc){
     var archCand=bestCandidate(label);
     var archArea=archCand?archCand.area:0;
     var areaCand=bestCandidate(area);
-    if(arch&&areaCand&&area&&Math.abs(area.scaleDenom-denom)<0.001&&areaCand.area>=archArea*0.75){
+    if(arch&&areaCand&&area&&!area.calcSchedule&&Math.abs(area.scaleDenom-denom)<0.001&&areaCand.area>=archArea*0.75){
       /* translate the area-plan boundary onto the architectural plan by
          voting for the offset that lands its corners on wall endpoints */
       var dx0=label.x-area.x,dy0=label.y-area.y,votes={},bestVote=null;
@@ -3483,7 +3648,7 @@ function detectFloors(doc){
         warnings.push(floorTitle(key)+': lift void outside boundary — ignored.');}
     }
     // Verify a drawn area-calculation target at its own paper scale.
-    if(arch&&areaCand&&area&&!areaPlan){
+    if(arch&&areaCand&&area&&!area.calcSchedule&&!areaPlan){
       areaRegistration=geometryRegistration(basePts,areaCand.pts,denom/area.scaleDenom,doc.segs,area.u||1);
     }
     if(areaPlan){
@@ -3524,6 +3689,49 @@ function detectFloors(doc){
       scaleDenom:denom,scaleFound:scaleFound,check:check};
     if(areaRegistration)out.areaSheetPlan=placementAt(out,areaRegistration,area._region,doc.sheetIndex||0,area.scaleDenom);
     floors.push(out);
+  });
+  // Commit a table-based match only when the “A” deduction is the same
+  // physical shaft on another floor (position and size in plan units).
+  var scheduleMatches=[];
+  // Find calculation panels from repeated totals, a written scale and a
+  // deduction row beside the shape. This works without their sheet titles.
+  var schedulePanels=[];
+  scaleMarks.forEach(function(mark){
+    var u=100/mark.denom;
+    var nearby=doc.texts.filter(function(t){return Math.abs(t.x-mark.x)<55*u&&t.y<=mark.y-7*u&&t.y>=mark.y-140*u;});
+    if(nearby.filter(function(t){return /^TOTAL[. ]*$/i.test(t.text.trim());}).length<2||
+       !nearby.some(function(t){return /^A\)$/i.test(t.text.trim());}))return;
+    if(schedulePanels.some(function(t){return Math.hypot(t.x-(mark.x+72*u),t.y-(mark.y+12*u))<45*u;}))return;
+    var x=mark.x+72*u,y=mark.y+12*u;
+    schedulePanels.push({x:x,y:y,scaleDenom:mark.denom,u:u,_region:{x0:x+35*u,x1:x+370*u,y0:y-410*u,y1:y+18*u}});
+  });
+  floors.forEach(function(f){
+    if(f.areaOnly||!f.pts.length)return;
+    schedulePanels.forEach(function(t){
+      // A schedule detected inside its own architectural room geometry
+      // is not a second plan; every accepted pair must be disjoint.
+      var b=bbox(f.pts);if(inBox({x:b.cx,y:b.cy},t._region))return;
+      var m=schedulePair(f,t,doc,outlinePolys);if(!m)return;
+      scheduleMatches.push({f:f,m:m,panel:t});
+    });
+  });
+  var unambiguous=scheduleMatches.filter(function(p){
+    return !scheduleMatches.some(function(q){return q!==p&&(p.f===q.f||p.panel===q.panel)&&
+      q.m.score>p.m.score-0.035;});
+  });
+  unambiguous.forEach(function(p){
+    var f=p.f,m=p.m;
+    var a=m.shaft,u=100/f.scaleDenom;
+    var sameShaft=unambiguous.some(function(q){
+      if(p.f.key===q.f.key||p.panel===q.panel)return false;
+      var b=q.m.shaft,v=100/q.f.scaleDenom;
+      return Math.abs((a.x1-a.x0)/u-(b.x1-b.x0)/v)<1.4&&Math.abs((a.y1-a.y0)/u-(b.y1-b.y0)/v)<1.4&&
+        Math.abs(m.offset.x-q.m.offset.x)<5;
+    });
+    if(!sameShaft)return;
+    Object.assign(f,m.floor,{areaPlan:null,areaSheetPlan:m.placement,liftLabel:true,_schedulePaired:true,
+      source:'calculation outline and deductions checked against architecture',check:[]});
+    warnings=warnings.filter(function(w){return !w.startsWith(f.name+': area plan not aligned')&&!w.startsWith(f.name+': CHECK');});
   });
   // A title without a confirmed outline is still a floor on the drawing.
   // Do not silently substitute the nearest small square or drop that floor.
