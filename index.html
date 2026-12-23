@@ -47,14 +47,8 @@ header.top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-conte
 .eng .name{font-size:20px;font-weight:800;line-height:1.15;white-space:nowrap}
 .eng .role{margin-top:3px;font-size:12px;font-weight:700;letter-spacing:1.2px;
   text-transform:uppercase;color:#c7d6e4}
-.uploadBox{margin-top:18px;background:var(--panel);border:1px solid var(--line);
-  border-radius:14px;box-shadow:var(--shadow);padding:18px;text-align:center}
-.uploadBtn{display:block;background:var(--accent);color:#231a00;font-weight:800;
-  font-size:19px;text-decoration:none;border-radius:10px;padding:15px 18px}
-.uploadBtn:hover{filter:brightness(1.05)}
-.uploadNote{color:var(--muted);margin-top:10px}
 .drop{display:block;margin-top:18px;border:2px dashed var(--navy);border-radius:14px;background:var(--panel);
-  padding:20px 18px;text-align:center;cursor:pointer}
+  padding:22px 18px;text-align:center;cursor:pointer}
 .drop.drag{border-color:var(--accent);background:var(--chip)}
 .drop .big{font-size:19px;font-weight:800;color:var(--navy2)}
 .drop .small{color:var(--muted);margin-top:4px}
@@ -113,14 +107,10 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
     </div>
   </header>
 
-  <section class="uploadBox">
-    <a class="uploadBtn" href="https://github.com/minaalghanim20/Mina-files/upload/main" target="_blank" rel="noopener">Upload DWF</a>
-    <div class="uploadNote">Upload the DWF there — Muse will process it and return the file to you.</div>
-  </section>
-
   <label class="drop" id="dropZone">
     <input type="file" id="fileInput" accept=".dwf,.dwfx,.w2d,application/octet-stream">
-    <div class="big">Drop the DWF file here, or tap to choose it</div>
+    <div class="big">Upload DWF</div>
+    <div class="small">Drop the DWF file here, or tap to choose it</div>
   </label>
   <div class="status" id="status" role="status"></div>
 
@@ -270,6 +260,36 @@ function affineInvert(m){
   if(!det||!isFinite(det))return null;
   return{a:m.d/det,b:-m.b/det,c:-m.c/det,d:m.a/det,
     e:(m.c*m.f-m.d*m.e)/det,f:(m.b*m.e-m.a*m.f)/det};
+}
+/* Parse a descriptor transform in any of the forms DWF writers use.
+   The proven Design Review form is a 16-value row-vector matrix:
+   scale at [0]/[5], translation at [12]/[13]. Other writers emit the
+   same matrix transposed (translation at [3]/[7]), a 3x3 matrix, or
+   a 6-value affine. Reading only [12]/[13] silently drops the origin
+   offset of a transposed file — the drawing then sits on its sheet
+   in Design Review while every detected boundary is shifted by that
+   offset, which is exactly a yellow rectangle floating above its
+   plan. The translation's location tells the two 16-value forms
+   apart (and swaps b/c with it); with no translation either form
+   reads the same for the scale/flip files seen in practice. */
+function affineFromNums(nums){
+  if(!nums||!nums.length||nums.some(function(v){return !isFinite(v);}))
+    return null;
+  function n(i){return i<nums.length?nums[i]:0;}
+  if(nums.length>=16){
+    var lastRow=(n(12)!==0||n(13)!==0),
+        lastCol=(n(3)!==0||n(7)!==0);
+    if(lastCol&&!lastRow)
+      return{a:n(0),b:n(4),c:n(1),d:n(5),e:n(3),f:n(7)};
+    return{a:n(0),b:n(1),c:n(4),d:n(5),
+      e:lastRow?n(12):n(3),f:lastRow?n(13):n(7)};
+  }
+  if(nums.length>=9) /* 3x3 row-vector: ((a b 0)(c d 0)(e f 1)) */
+    return{a:n(0),b:n(1),c:n(3),d:n(4),e:n(6),f:n(7)};
+  if(nums.length>=6) /* 6-value affine: a b c d e f */
+    return{a:n(0),b:n(1),c:n(2),d:n(3),e:n(4),f:n(5)};
+  if(nums.length>=2)return{a:n(0),b:0,c:0,d:n(1),e:0,f:0};
+  return{a:n(0),b:0,c:0,d:n(0),e:0,f:0};
 }
 function unitFactorMm(unit){
   unit=String(unit||'mm').toLowerCase().trim();
@@ -1580,16 +1600,14 @@ async function parseDWF(arrayBuffer){
       var t=m[0],role=attr(t,'role');
       if(!role)continue;
       var tr=attr(t,'transform'),
-          nums=tr?tr.trim().split(/\s+/).map(Number):null;
+          nums=tr?tr.trim().split(/[\s,]+/).map(Number):null,
+          aff=affineFromNums(nums);
       resources.push({role:role,href:attr(t,'href'),
         objectId:attr(t,'objectId'),mime:attr(t,'mime'),
-        a:nums?nums[0]:0,b:nums&&nums.length>1?nums[1]:0,
-        c:nums&&nums.length>4?nums[4]:0,d:nums&&nums.length>5?nums[5]:0,
-        e:nums&&nums.length>12?nums[12]:0,
-        f:nums&&nums.length>13?nums[13]:0,
-        scaleX:nums?nums[0]:0,scaleY:nums&&nums.length>5?nums[5]:0,
-        offX:nums&&nums.length>12?nums[12]:0,
-        offY:nums&&nums.length>13?nums[13]:0});
+        a:aff?aff.a:0,b:aff?aff.b:0,c:aff?aff.c:0,d:aff?aff.d:0,
+        e:aff?aff.e:0,f:aff?aff.f:0,
+        scaleX:aff?aff.a:0,scaleY:aff?aff.d:0,
+        offX:aff?aff.e:0,offY:aff?aff.f:0});
     }
     return resources;
   }
@@ -1626,9 +1644,11 @@ async function parseDWF(arrayBuffer){
       entries:entries,descriptor:d.text,descriptorEntry:d.entry,
       manifestEntry:manifestEntry,mainRes:mainRes,markupRes:markupRes,
       markupEntry:markupRes?findEntry(entries,markupRes.href):null,
+      objectDefRes:pickRes(resources,'markup object definition'),
       objectDefEntry:(function(){
         var r=pickRes(resources,'markup object definition');
         return r?findEntry(entries,r.href):null;})(),
+      markupPrivateRes:pickRes(resources,'markup private'),
       markupPrivateEntry:(function(){
         var r=pickRes(resources,'markup private');
         return r?findEntry(entries,r.href):null;})(),
@@ -2319,6 +2339,7 @@ function detectFloors(doc){
       if(cand.rectness>0.985)score-=300; /* frame-like; a real
          rectangular plan still wins on its room labels */
       if(cand.rectness>0.97&&rooms===0)score-=220;
+      if(frameLike(pts,gu))score-=650; /* sheet frame, not the building */
       plans.push({pts:pts,bbox:b,area:A,rooms:rooms,segCount:segCount,
         score:score,source:'outline'});
     });
@@ -2352,6 +2373,99 @@ function detectFloors(doc){
     }
     _geomPlans=kept.slice(0,14);
     return _geomPlans;
+  }
+  /* A sheet/layout frame is a near-perfect rectangle far larger than
+     the room labels inside it (plan + title block). Taking it as the
+     floor boundary draws a sheet-sized yellow rectangle instead of
+     the polyline on the building. A real rectangular plan hugs its
+     rooms: its area is not several times the room-label extent. */
+  function frameLike(pts,u){
+    if(!pts||pts.length<4)return false;
+    var b=bbox(pts),A=polyArea(pts);
+    if(b.w<110*u||b.h<80*u)return false;
+    if(A/Math.max(1,b.w*b.h)<0.97)return false;
+    var rooms=doc.texts.filter(function(t){
+      return t.x>=b.x0&&t.x<=b.x1&&t.y>=b.y0&&t.y<=b.y1&&
+        isRoomText(t.text);});
+    if(rooms.length<2)return true;
+    var rx0=1e18,ry0=1e18,rx1=-1e18,ry1=-1e18;
+    rooms.forEach(function(t){
+      rx0=Math.min(rx0,t.x);ry0=Math.min(ry0,t.y);
+      rx1=Math.max(rx1,t.x);ry1=Math.max(ry1,t.y);});
+    var roomArea=Math.max(1,(rx1-rx0)*(ry1-ry0));
+    return b.w*b.h>2.6*roomArea||
+      b.w>1.9*Math.max(1,rx1-rx0)||b.h>1.9*Math.max(1,ry1-ry0);
+  }
+  /* Building boundary inside a frame: first a real non-frame outline
+     inside it, else the envelope of the strong interior wall lines
+     around the room labels (frame edges and title-block cells are
+     not wall lines around the rooms). Null when neither is clear. */
+  function interiorBoundary(framePts,u){
+    var fb=bbox(framePts);
+    var inner=null;
+    geometryPlans().forEach(function(pl){
+      var b=pl.bbox;
+      if(b.cx<=fb.x0||b.cx>=fb.x1||b.cy<=fb.y0||b.cy>=fb.y1)return;
+      if(b.w>=fb.w*0.94&&b.h>=fb.h*0.94)return;
+      if(frameLike(pl.pts,u))return;
+      if(pl.rooms<2)return;
+      if(!inner||pl.score>inner.score)inner=pl;
+    });
+    if(inner)return cleanPoly(inner.pts);
+    var rooms=doc.texts.filter(function(t){
+      return t.x>fb.x0&&t.x<fb.x1&&t.y>fb.y0&&t.y<fb.y1&&
+        isRoomText(t.text);});
+    if(rooms.length<2)return null;
+    var rx0=1e18,ry0=1e18,rx1=-1e18,ry1=-1e18;
+    rooms.forEach(function(t){
+      rx0=Math.min(rx0,t.x);ry0=Math.min(ry0,t.y);
+      rx1=Math.max(rx1,t.x);ry1=Math.max(ry1,t.y);});
+    var vTot={},hTot={};
+    doc.segs.forEach(function(sg){
+      var ax=sg[0],ay=sg[1],bx=sg[2],by=sg[3];
+      /* outside the frame, or the frame edge itself (a long line
+         lying on the frame border). Building walls that merely
+         touch the envelope border are kept. */
+      if(Math.max(ax,bx)<fb.x0-0.6||Math.min(ax,bx)>fb.x1+0.6||
+         Math.max(ay,by)<fb.y0-0.6||Math.min(ay,by)>fb.y1+0.6)return;
+      if(Math.abs(ax-bx)<0.6&&Math.abs(ay-by)>=20*u){
+        if((Math.abs(ax-fb.x0)<1.5*u||Math.abs(ax-fb.x1)<1.5*u)&&
+           Math.abs(ay-by)>0.8*fb.h)return;
+        var kx=Math.round(ax*2)/2;
+        vTot[kx]=(vTot[kx]||0)+Math.abs(ay-by);
+      }
+      if(Math.abs(ay-by)<0.6&&Math.abs(ax-bx)>=20*u){
+        if((Math.abs(ay-fb.y0)<1.5*u||Math.abs(ay-fb.y1)<1.5*u)&&
+           Math.abs(ax-bx)>0.8*fb.w)return;
+        var ky=Math.round(ay*2)/2;
+        hTot[ky]=(hTot[ky]||0)+Math.abs(ax-bx);
+      }
+    });
+    function pickSide(tot,roomEdge,frameLo,frameHi,below){
+      /* outermost strong wall line within reach of the room labels:
+         interior partitions are just as strong as the outer wall,
+         and the title-block divider is farther than reach */
+      var best=null,span=frameHi-frameLo;
+      Object.keys(tot).map(Number).forEach(function(v){
+        if(below?(v>roomEdge+6*u||v<roomEdge-40*u||v<frameLo-1*u):
+                 (v<roomEdge-6*u||v>roomEdge+40*u||v>frameHi+1*u))return;
+        if(tot[v]<0.3*span)return;
+        if(best===null||(below?v<best:v>best))best=v;
+      });
+      return best;
+    }
+    var x0=pickSide(vTot,rx0,fb.x0,fb.x1,true),
+        x1=pickSide(vTot,rx1,fb.x0,fb.x1,false),
+        y0=pickSide(hTot,ry0,fb.y0,fb.y1,true),
+        y1=pickSide(hTot,ry1,fb.y0,fb.y1,false);
+    if(x0===null||x1===null||y0===null||y1===null)return null;
+    if(x1-x0<40*u||y1-y0<40*u)return null;
+    var area=(x1-x0)*(y1-y0);
+    if(area<0.12*fb.w*fb.h||area>0.88*fb.w*fb.h)return null;
+    var inside=rooms.filter(function(t){
+      return t.x>=x0&&t.x<=x1&&t.y>=y0&&t.y<=y1;}).length;
+    if(inside<Math.ceil(rooms.length*0.8))return null;
+    return[{x:x0,y:y0},{x:x1,y:y0},{x:x1,y:y1},{x:x0,y:y1}];
   }
   function nearestGeometryPlan(label,r,u,denom){
     var best=null;
@@ -2432,6 +2546,7 @@ function detectFloors(doc){
       var denom=label.scaleDenom||100;
       var m2=c.area*denom*denom/1e6;
       var score=rooms*100+sittingIn*40-gp*70+Math.min(m2,600)*0.2;
+      if(frameLike(c.pts,label.u||1))score-=650;
       if(score>bestScore){bestScore=score;best=c;}
     });
     return best||label._cand[0];
@@ -2636,6 +2751,15 @@ function detectFloors(doc){
     }
     if(!pts){missingKeys.push(key);return;}
     pts=cleanPoly(pts);
+    /* Never export the sheet/layout frame as the floor: replace a
+       frame-sized rectangle with the building boundary inside it. */
+    if(frameLike(pts,u)){
+      var innerPts=interiorBoundary(pts,u);
+      if(innerPts&&innerPts.length>=4){
+        pts=cleanPoly(innerPts);
+        source+='; building boundary inside the sheet frame';
+      }
+    }
     /* Sitting included; garden and pool excluded. */
     var sittingFix=excludeGardenPoolKeepSitting(pts,doc,r,u);
     if(sittingFix.changed){
@@ -3160,6 +3284,10 @@ function detectFloors(doc){
       var region={x0:arch.bbox.x0-25,x1:arch.bbox.x1+25,
         y0:arch.bbox.y0-25,y1:arch.bbox.y1+25};
       var u=100/scaleDenom;
+      if(frameLike(pts,u)){
+        var innerPts2=interiorBoundary(pts,u);
+        if(innerPts2&&innerPts2.length>=4)pts=cleanPoly(innerPts2);
+      }
       var sittingFix=excludeGardenPoolKeepSitting(pts,doc,region,u);
       if(sittingFix.changed)pts=sittingFix.pts;
       var areaPlan=null;
@@ -3616,6 +3744,8 @@ function ensureMarkup(doc){
       '<PageObjectDefinition><Objects>'+
       '<Object id="__MarkupObject__"/></Objects>'+
       '<Instances></Instances></PageObjectDefinition>')};
+    out.objectDefRes={role:'markup object definition',href:oName,
+      objectId:oGuid,mime:'text/xml'};
     additions.push({entry:out.objectDefEntry,
       role:'markup object definition',mime:'text/xml',
       tag:'<'+px+'Resource role="markup object definition" '+
@@ -3627,6 +3757,8 @@ function ensureMarkup(doc){
   if(!out.markupPrivateEntry){
     var pGuid=newGuid(),pName=freshName('.xml');
     out.markupPrivateEntry={name:pName,data:enc.encode('')};
+    out.markupPrivateRes={role:'markup private',href:pName,
+      objectId:pGuid,mime:'text/xml'};
     additions.push({entry:out.markupPrivateEntry,
       role:'markup private',mime:'text/xml',
       tag:'<'+px+'Resource role="markup private" mime="text/xml" '+
@@ -3707,6 +3839,23 @@ async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
       if(bb.w>1.15*pw||bb.h>1.15*ph)return false;
       var rectness=polyArea(pl.pts)/Math.max(1,bb.w*bb.h);
       if(rectness>0.97&&bb.w>0.92*pw&&bb.h>0.92*ph)return false;
+      /* layout frame inside a wide Model strip: near-perfect
+         rectangle far larger than the room labels it contains */
+      if(rectness>0.97&&bb.w>110&&bb.h>80&&sheet.texts){
+        var rooms=sheet.texts.filter(function(t){
+          return t.x>=bb.x0&&t.x<=bb.x1&&t.y>=bb.y0&&t.y<=bb.y1&&
+            isRoomText(t.text);});
+        if(rooms.length>=2){
+          var rx0=1e18,ry0=1e18,rx1=-1e18,ry1=-1e18;
+          rooms.forEach(function(t){
+            rx0=Math.min(rx0,t.x);ry0=Math.min(ry0,t.y);
+            rx1=Math.max(rx1,t.x);ry1=Math.max(ry1,t.y);});
+          var roomArea=Math.max(1,(rx1-rx0)*(ry1-ry0));
+          if(bb.w*bb.h>2.6*roomArea||
+             bb.w>1.9*Math.max(1,rx1-rx0)||
+             bb.h>1.9*Math.max(1,ry1-ry0))return false;
+        }
+      }
       return true;
     });
     if(!placements.length)
@@ -3930,17 +4079,52 @@ async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
   newData[doc.markupPrivateEntry.name]=enc.encode(priv);
   newData[doc.objectDefEntry.name]=enc.encode(obj);
   var descriptor=doc.descriptor;
-  /* Rewrite attributes inside the exact resource tag for an entry,
-     matched by full section path (either slash), never by a bare
-     basename another section could share. */
-  function editResourceTag(desc,entryName,fn){
-    var want=entryName.replace(/\\/g,'/').toLowerCase();
+  /* Rewrite attributes inside the resource tag for an entry. The
+     descriptor href does not always spell the package entry name the
+     same way (section folder dropped, slashes flipped, GUID name
+     only), and a silent no-match here is fatal: the markup stream
+     below is written in canonical markup units, so if the declared
+     transform is not actually rewritten to match, Design Review
+     renders the yellow fill scaled/shifted by the old transform —
+     a huge rectangle above the plan. Match in order: full href,
+     the resource's own href/objectId, a unique basename, then a
+     unique role. Never a bare basename another tag could share. */
+  function editResourceTag(desc,entryName,fn,resHint){
+    function norm(s){return String(s||'').replace(/\\/g,'/').toLowerCase();}
+    var want=norm(entryName),base=want.split('/').pop();
+    var tags=desc.match(/<[\w.-]+(?::[\w.-]+)?\b[^>]*>/g)||[];
+    function hrefOf(tag){return norm(attr(tag,'href'));}
+    var target=null;
+    function pick(pred){
+      var hits=tags.filter(pred);
+      return hits.length===1?hits[0]:null;
+    }
+    target=pick(function(tag){return hrefOf(tag)===want;});
+    if(!target&&resHint&&resHint.href)
+      target=pick(function(tag){return hrefOf(tag)===norm(resHint.href);});
+    if(!target&&resHint&&resHint.objectId)
+      target=pick(function(tag){
+        return attr(tag,'objectId')===resHint.objectId;});
+    if(!target)
+      target=pick(function(tag){
+        return hrefOf(tag).split('/').pop()===base;});
+    if(!target&&resHint&&resHint.role)
+      target=pick(function(tag){
+        return (attr(tag,'role')||'').toLowerCase()===
+          resHint.role.toLowerCase();});
+    if(!target)return desc;
+    var done=false;
     return desc.replace(/<[\w.-]+(?::[\w.-]+)?\b[^>]*>/g,function(tag){
-      var href=attr(tag,'href');
-      if(!href||href.replace(/\\/g,'/').toLowerCase()!==want)return tag;
-      return fn(tag);
+      if(!done&&tag===target){done=true;return fn(tag);}
+      return tag;
     });
   }
+  var resHintByName={};
+  [[doc.mainEntry,doc.mainRes],[doc.markupEntry,doc.markupRes],
+   [doc.objectDefEntry,doc.objectDefRes],
+   [doc.markupPrivateEntry,doc.markupPrivateRes]].forEach(function(pair){
+    if(pair[0])resHintByName[pair[0].name]=pair[1]||null;
+  });
   if(markupTransformFixed&&doc.markupEntry){
     var mScale=String(1e-5/paperUnitFactor);
     var mTransform='transform="'+mScale+' 0 0 0 0 '+mScale+
@@ -3950,7 +4134,7 @@ async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
         if(/transform="[^"]*"/.test(tag))
           return tag.replace(/transform="[^"]*"/,mTransform);
         return tag.replace(/(\/?>)$/,' '+mTransform+'$1');
-      });
+      },doc.markupRes);
   }
   /* refresh size attributes in descriptor for every changed resource */
   Object.keys(newData).forEach(function(name){
@@ -3958,7 +4142,7 @@ async function buildSheetDWF(sheet,placements,floors,scaleDenom,shared){
       if(/size="\d+"/.test(tag))
         return tag.replace(/size="\d+"/,'size="'+newData[name].length+'"');
       return tag.replace(/(\/?>)$/,' size="'+newData[name].length+'"$1');
-    });
+    },resHintByName[name]);
   });
   newData[doc.descriptorEntry.name]=enc.encode(descriptor);
 
