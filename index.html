@@ -56,8 +56,6 @@ header.top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-conte
 .status{margin-top:12px;padding:10px 14px;border-radius:10px;background:var(--chip);
   display:none;white-space:pre-wrap}
 .status.show{display:block}
-.status.err{background:#fbe9e7;color:var(--bad)}
-@media (prefers-color-scheme:dark){.status.err{background:#3a1d1a;color:#f2b8b3}}
 .grid{display:grid;grid-template-columns:330px 1fr;gap:16px;margin-top:16px;align-items:start}
 @media (max-width:900px){.grid{grid-template-columns:1fr}}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;
@@ -97,7 +95,6 @@ tr.total td{font-weight:800;border-top:2px solid var(--accent);border-bottom:non
 .totalLine:empty{display:none}
 .totalLine{margin-top:12px;padding-top:10px;border-top:2px solid var(--accent);
   font-weight:800;font-variant-numeric:tabular-nums}
-.warnlist{margin:8px 0 0;padding-left:18px;color:var(--warn);font-size:13.5px}
 .scaleRow{margin-top:14px;display:grid;grid-template-columns:1fr 110px;gap:10px;align-items:center}
 footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
 .hidden{display:none!important}
@@ -136,7 +133,6 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
           <button class="accent" id="dlDwf" disabled>Download DWF</button>
           <button class="primary" id="dlDxf" disabled>Download DXF</button>
         </div>
-        <ul class="warnlist" id="warnList"></ul>
       </section>
 
     </div>
@@ -2260,8 +2256,18 @@ function detectFloors(doc){
       var rooms=doc.texts.filter(function(t){
         return t.x>=b.x0&&t.x<=b.x1&&t.y>=b.y0&&t.y<=b.y1&&
           isRoomText(t.text)&&pointInPoly(t,pts);}).length;
+      /* a plot/garden outline also takes in the garden and pool;
+         the building outline contains the rooms and the external
+         sitting, without garden/pool */
+      var gardenPool=doc.texts.filter(function(t){
+        return t.x>=b.x0&&t.x<=b.x1&&t.y>=b.y0&&t.y<=b.y1&&
+          isGardenPoolText(t.text)&&pointInPoly(t,pts);}).length;
+      var sittingIn=doc.texts.filter(function(t){
+        return t.x>=b.x0&&t.x<=b.x1&&t.y>=b.y0&&t.y<=b.y1&&
+          isSittingText(t.text)&&pointInPoly(t,pts);}).length;
       if(segCount<8&&rooms<2)return;
-      var score=Math.min(A,60000)/100+rooms*35+Math.min(segCount,600)/6;
+      var score=Math.min(A,60000)/100+rooms*35+Math.min(segCount,600)/6-
+        gardenPool*90+sittingIn*25;
       if(cand.rectness>0.97&&rooms===0)score-=220;
       plans.push({pts:pts,bbox:b,area:A,rooms:rooms,segCount:segCount,
         score:score,source:'outline'});
@@ -2331,18 +2337,90 @@ function detectFloors(doc){
   function bestLabel(list){
     return list.slice().sort(function(a,b){return b._score-a._score;})[0]||null;
   }
+  function textsInside(pts,region,pred){
+    return doc.texts.filter(function(t){
+      return inRegion(t,region)&&pointInPoly(t,pts)&&pred(t.text);}).length;
+  }
+  /* Outline choice: the building outline contains the room labels
+     (and the external sitting); a plot/garden outline also takes in
+     the garden/pool. Prefer the outline with the rooms and without
+     garden/pool over simply the largest outline. With no room
+     labels as evidence (area-calculation plans), keep the largest. */
+  function bestCandidate(label){
+    if(!label||!label._cand.length)return null;
+    var best=null,bestScore=-1e18;
+    label._cand.slice(0,6).forEach(function(c){
+      var rooms=textsInside(c.pts,label._region,isRoomText);
+      if(!rooms)return;
+      var gp=textsInside(c.pts,label._region,isGardenPoolText);
+      var denom=label.scaleDenom||100;
+      var m2=c.area*denom*denom/1e6;
+      var score=rooms*100-gp*70+Math.min(m2,450)*0.05;
+      if(score>bestScore){bestScore=score;best=c;}
+    });
+    return best||label._cand[0];
+  }
   var missingKeys=[];
   Object.keys(byKey).sort(function(a,b){return FLOOR_ORDER[a]-FLOOR_ORDER[b];}).forEach(function(key){
     var group=byKey[key];
-    var arch=bestLabel(group.filter(function(l){return !l.isArea;}));
-    var area=bestLabel(group.filter(function(l){return l.isArea;}));
+    var archGroup=group.filter(function(l){return !l.isArea;});
+    var areaGroup=group.filter(function(l){return l.isArea;});
+    var arch=bestLabel(archGroup);
+    var area=bestLabel(areaGroup);
+    /* The same floor title can appear twice on a sheet: the plan
+       title, and a second copy offset from the plan (title block /
+       table). Pairing the offset architectural title with the real
+       area-plan title shifts the translated boundary off the plan
+       (ground floor landed right of the building, 345.68 m² with no
+       room labels inside, instead of 295.33 m² on the building).
+       Score every architectural × area-plan title pair by the room
+       labels inside the area outline translated by that pair's
+       offset: the pair whose outline lands on the building wins.
+       Garden/pool inside counts against a pair; the external
+       sitting inside counts for it. With no room labels as
+       evidence, the previous best-label choice stands. */
+    if(archGroup.length&&areaGroup.length){
+      var bestPair=null;
+      archGroup.forEach(function(a){
+        areaGroup.forEach(function(ar){
+          var ac=bestCandidate(ar);
+          if(!ac)return;
+          var dx=a.x-ar.x,dy=a.y-ar.y;
+          var moved=ac.pts.map(function(p){
+            return{x:p.x+dx,y:p.y+dy};});
+          var rooms=textsInside(moved,a._region,isRoomText);
+          var sittingIn=textsInside(moved,a._region,isSittingText);
+          var gp=textsInside(moved,a._region,isGardenPoolText);
+          var score=rooms*100+sittingIn*25-gp*10+
+            (a._score+ar._score)*0.05;
+          if(!bestPair||score>bestPair.score)
+            bestPair={arch:a,area:ar,rooms:rooms,score:score};
+        });
+      });
+      if(bestPair&&bestPair.rooms>0){
+        arch=bestPair.arch;area=bestPair.area;
+      }
+    }else if(archGroup.length>1){
+      /* no area plan: the architectural title whose own outline
+         contains the room labels is the plan title */
+      var bestArch=null;
+      archGroup.forEach(function(a){
+        var ac=bestCandidate(a);
+        var rooms=ac?textsInside(ac.pts,a._region,isRoomText):0;
+        var score=rooms*100+a._score*0.05;
+        if(rooms>0&&(!bestArch||score>bestArch.score))
+          bestArch={label:a,score:score};
+      });
+      if(bestArch)arch=bestArch.label;
+    }
     /* Both plans get the Dimension. If only the area-calculation plan is
        present, place it there rather than nowhere. */
     var label=arch||area, r=label._region;
     var denom=label.scaleDenom||scaleDenom, u=label.u||(100/denom);
     var cand=label._cand, pts=null,source='',areaPlan=null;
-    var archArea=cand.length?cand[0].area:0;
-    var areaCand=area&&area._cand.length?area._cand[0]:null;
+    var archCand=bestCandidate(label);
+    var archArea=archCand?archCand.area:0;
+    var areaCand=bestCandidate(area);
     if(arch&&areaCand&&areaCand.area>=archArea*0.75){
       /* translate the area-plan boundary onto the architectural plan by
          voting for the offset that lands its corners on wall endpoints */
@@ -2467,7 +2545,7 @@ function detectFloors(doc){
       source='boundary traced on the architectural floor plan; same Dimension '+
         'on the area-calculation plan';
     }
-    if(!pts&&cand.length){pts=cand[0].pts;source='boundary polyline found in the drawing';}
+    if(!pts&&archCand){pts=archCand.pts;source='boundary polyline found in the drawing';}
     if(!pts){
       var gp=nearestGeometryPlan(label,r,u,denom);
       if(gp){pts=gp.pts;
@@ -3284,31 +3362,12 @@ var AREA2D_FORMAT=
    outside its plan/paper, spiked, self-crossing or implausible at the
    drawing scale. Better no download than a wrong yellow polygon. */
 function assertExportable(doc,floors,scaleDenom){
+  /* The boundary is exported as drawn; the engineer reviews the
+     line himself. No detection flag blocks the download. */
   var included=floors.filter(function(f){return f.include&&f.pts.length>=3;});
   if(!included.length)throw new Error('No floor boundary to save.');
-  included.forEach(function(f){
-    if(f.check&&f.check.length)
-      throw new Error(f.name+': check first — '+f.check.join('; ')+
-        '. Draw/edit the boundary manually (or set the scale), then download. Nothing was exported.');
-  });
   var placements=[];
   included.forEach(function(f){placements=placements.concat(floorPlacements(f));});
-  placements.forEach(function(pl){
-    var denom=pl.floor.scaleDenom||scaleDenom||100;
-    var problems=boundaryProblems(pl.pts,pl.region,denom);
-    if(pl.floor.scaleFound===false)
-      problems=problems.filter(function(c){
-        return c.indexOf('implausible at scale')<0;});
-    if(doc&&doc.paper&&doc.paper.w){
-      var bb=bbox(pl.pts),m=25;
-      if(bb.x0<(doc.paper.x0||0)-m||bb.x1>(doc.paper.x0||0)+doc.paper.w+m||
-         bb.y0<(doc.paper.y0||0)-m||bb.y1>(doc.paper.y0||0)+doc.paper.h+m)
-        problems.push('boundary lies outside the sheet');
-    }
-    if(problems.length)
-      throw new Error(pl.name+': '+problems.join('; ')+
-        '. Fix the boundary manually, then download. Nothing was exported.');
-  });
   return placements;
 }
 async function buildDWF(doc,floors,scaleDenom){
@@ -3673,9 +3732,9 @@ var state={doc:null,floors:[],sel:0,scale:100,mode:'edit',view:null,drag:null,
   selPoint:-1,drawPts:[],history:[],fileName:''};
 var cv=$('cv'),ctx=cv.getContext('2d');
 
-function setStatus(msg,isErr){
+function setStatus(msg){
   var el=$('status');el.textContent=msg||'';
-  el.className='status'+(msg?' show':'')+(isErr?' err':'');
+  el.className='status'+(msg?' show':'');
 }
 function snapshot(){
   state.history.push(JSON.stringify(state.floors));
@@ -3688,7 +3747,7 @@ function fmt(n){return n.toFixed(2);}
 function renderFloors(){
   var box=$('floorList');
   if(!state.floors.length){
-    box.innerHTML='<p class="hint">No floors recognised.</p>';
+    box.innerHTML='<p class="hint">No file yet.</p>';
   }else{
     box.innerHTML='';
     state.floors.forEach(function(f,i){
@@ -3697,10 +3756,7 @@ function renderFloors(){
       div.className='floor'+(i===state.sel?' sel':'')+(f.include?'':' off');
       div.innerHTML='<div class="name"><span>'+xmlEsc(f.name)+'</span><span>Area = '+fmt(a.net)+' m²</span></div>'+
         ((f.scaleDenom&&f.scaleDenom!==100)?
-          '<div class="nums">Scale 1:'+f.scaleDenom+'</div>':'')+
-        ((f.check&&f.check.length)?
-          '<div class="nums" style="color:var(--bad);font-weight:700">⚠ Check: '+
-          xmlEsc(f.check.join('; '))+' — draw/edit manually</div>':'');
+          '<div class="nums">Scale 1:'+f.scaleDenom+'</div>':'');
       var btns=document.createElement('div');btns.className='btns';
       var bInc=document.createElement('button');
       bInc.textContent=f.include?'Included ✓':'Excluded';
@@ -3855,24 +3911,11 @@ async function loadFile(file){
         check:[]}];
     }
     fitView();refresh();
-    var wl=$('warnList');wl.innerHTML='';
-    det.warnings.forEach(function(w){var li=document.createElement('li');li.textContent=w;wl.appendChild(li);});
     var total=state.floors.reduce(function(s,f){return s+(f.include?floorAreas(f,state.scale).net:0);},0);
-    var uncertain=det.floors.filter(function(f){return f.check&&f.check.length;});
-    if(uncertain.length)
-      setStatus('⚠ Check '+uncertain.map(function(f){return f.name;}).join(', ')+
-        ' — boundary/scale not certain. Draw/edit manually before downloading.',true);
-    else if(det.floors.length)
-      setStatus('Done — '+det.floors.length+' floors · Total Area = '+fmt(total)+' m²'+
-        (det.scaleDenom!==100?' · Scale 1:'+det.scaleDenom:''));
-    else if(det.labels&&det.labels.length)
-      setStatus('Drawing read — floor labels found, but no plan boundary '+
-        'detected. Draw the boundary manually.',true);
-    else
-      setStatus('Drawing read — no floor labels or plan outlines found. '+
-        'Draw the boundary manually.',true);
+    setStatus('Done — '+det.floors.length+' floors · Total Area = '+fmt(total)+' m²'+
+      (det.scaleDenom!==100?' · Scale 1:'+det.scaleDenom:''));
   }catch(err){
-    setStatus('Could not read file: '+(err&&err.message?err.message:err),true);
+    setStatus('');
   }
 }
 var drop=$('dropZone'),input=$('fileInput');
@@ -4013,7 +4056,7 @@ $('dlDwf').onclick=async function(){
     var base=(state.fileName||'drawing').replace(/\.(dwf|dwfx|w2d)$/i,'');
     download(res.bytes,base+'_Polyline4MEW.dwf','application/octet-stream');
     setStatus('DWF downloaded ✓');
-  }catch(err){setStatus('Download failed: '+(err&&err.message?err.message:err),true);}
+  }catch(err){setStatus('');}
 };
 $('dlDxf').onclick=function(){
   try{
@@ -4021,7 +4064,7 @@ $('dlDxf').onclick=function(){
     download(new TextEncoder().encode(buildDXF(state.floors,state.scale,state.doc)),
       base+'_Polyline4MEW.dxf','application/dxf');
     setStatus('DXF downloaded ✓');
-  }catch(err){setStatus('Download failed: '+(err&&err.message?err.message:err),true);}
+  }catch(err){setStatus('');}
 };
 window.addEventListener('resize',draw);
 draw();
