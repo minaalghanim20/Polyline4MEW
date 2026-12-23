@@ -132,7 +132,7 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
     <ul class="rules">
       <li><b>Both plans, same area</b> — architectural + area-calculation.</li>
       <li><b>Internal building area included</b> — outer wall face.</li>
-      <li><b>Enclosed living area included;</b> outdoor sitting, courtyards, gardens, pools and other open areas excluded.</li>
+      <li><b>Enclosed living area included;</b> outdoor sitting, courtyards, gardens, pools and canopies excluded.</li>
       <li><b>Lift once</b> (basement, else ground). <b>Editable Dimension only.</b></li>
     </ul>
   </section>
@@ -407,7 +407,7 @@ function isPoolText(s){return textMatches(s,RE_POOL);}
 function isGardenPoolText(s){
   return textMatches(s,RE_POOL)||textMatches(s,RE_GARDEN);}
 function isOutdoorText(s){
-  return isExternalSittingText(s)||isGardenPoolText(s)||textMatches(s,RE_TERRACE)||textMatches(s,RE_OPEN_ROOF);
+  return isCanopyText(s)||isExternalSittingText(s)||isGardenPoolText(s)||textMatches(s,RE_TERRACE)||textMatches(s,RE_OPEN_ROOF);
 }
 function isLiftText(s){return textMatches(s,RE_LIFT);}
 function isRoomText(s){return !isOutdoorText(s)&&textMatches(s,RE_ROOM);}
@@ -2307,6 +2307,115 @@ function floorTitle(key){return key.charAt(0)+key.slice(1).toLowerCase()+' Floor
    lettered deductions, with the corresponding written totals off the
    plan. Use those source contours only after both the schedule and the
    architectural linework independently confirm the same placement. */
+function isCanopyText(s){
+  return /^\s*l\/gm\s*$/i.test(s)||textMatches(s,/\bCANOP(?:Y|IES)\b|(?:^|\s)(?:ال)?مظله(?:\s|$)/);
+}
+/* A table deduction can be a usable stair landing rather than a void.
+   Require a measured landing beside the verified shaft, consecutive
+   stair treads, and a doorway into the enclosed floor before keeping it. */
+function isStairCorridor(q,shaft,floor,local,texts,u){
+  var tol=0.16*u;
+  if(texts.some(function(t){return (isOutdoorText(t.text)||textMatches(t.text,RE_VOID))&&pointInPoly(t,q);}))return false;
+  return [{v:true,x:1,y:1},{v:true,x:1,y:-1},{v:true,x:-1,y:1},{v:true,x:-1,y:-1},
+          {v:false,x:1,y:1},{v:false,x:1,y:-1},{v:false,x:-1,y:1},{v:false,x:-1,y:-1}].some(function(t){
+    function T(p){return t.v?{x:t.x*p.x,y:t.y*p.y}:{x:t.x*p.y,y:t.y*p.x};}
+    function F(p){return t.v?{x:t.x*p.x,y:t.y*p.y}:{x:t.y*p.y,y:t.x*p.x};}
+    var p=q.map(T),b=bbox(p),s=bbox(shaft.map(T));
+    if(b.w<8*u||b.w>30*u||b.h<19*u||b.h>76*u||b.h<b.w*1.3||
+       s.cx<=b.cx||Math.abs(s.y0-b.y0)>8*u||s.x0>b.x1+5*u||s.x0<b.x0+3*u||
+       b.y1-s.y1<7*u)return false;
+    var roofEdges=[],steps=[];
+    var top=p.filter(function(a){return Math.abs(a.y-b.y1)<tol;});
+    if(top.length!==2)return false;
+    var x0=Math.min(top[0].x,top[1].x),x1=Math.max(top[0].x,top[1].x);
+    local.forEach(function(l){
+      var a=T({x:l[0],y:l[1]}),c=T({x:l[2],y:l[3]});
+      if(Math.abs(a.y-b.y1)<tol&&Math.abs(c.y-b.y1)<tol)
+        roofEdges.push([Math.min(a.x,c.x),Math.max(a.x,c.x)]);
+      var span=Math.abs(a.y-c.y),x=(a.x+c.x)/2;
+      if(Math.abs(a.x-c.x)<tol&&span>=6*u&&span<=27*u&&
+         x>=b.x1-2*u&&x<=b.x1+68*u&&Math.max(a.y,c.y)>=b.y1-13*u&&
+         Math.min(a.y,c.y)<=b.y1+2*u)steps.push({x:x,lo:Math.min(a.y,c.y),hi:Math.max(a.y,c.y)});
+    });
+    var width=x1-x0,iv=roofEdges.map(function(a){return[Math.max(a[0],x0),Math.min(a[1],x1)];})
+      .filter(function(a){return a[1]-a[0]>0.25*u;}).sort(function(a,b){return a[0]-b[0];});
+    if(width<8*u||iv.length<2||iv[0][0]>x0+2*u||unionCoverage(iv,x0,x1)<0.23*width)return false;
+    var end=iv[0][1],door=null;
+    for(var i=1;i<iv.length;i++){
+      var gap=iv[i][0]-end;
+      if(gap>=5*u&&gap<=15*u)door={x:(iv[i][0]+end)/2,y:b.y1+3.5*u};
+      end=Math.max(end,iv[i][1]);
+    }
+    if(!door||end<x1-2*u||!pointInPoly(F(door),floor))return false;
+    return steps.some(function(line){
+      var xx=steps.filter(function(c){return Math.abs(c.lo-line.lo)<tol&&Math.abs(c.hi-line.hi)<tol;})
+        .map(function(c){return c.x;}).sort(function(a,b){return a-b;})
+        .filter(function(x,i,a){return !i||x-a[i-1]>tol;});
+      for(var i=0;i<xx.length-4;i++){
+        var pitch=xx[i+1]-xx[i];
+        if(pitch>=1.2*u&&pitch<=4.5*u&&[2,3,4].every(function(z){return Math.abs(xx[i+z]-xx[i+z-1]-pitch)<tol;}))return true;
+      }
+      return false;
+    });
+  });
+}
+/* Carve a labelled canopy open to the building edge. Follow the two
+   horizontal faces of a stepped wall and the two connecting returns,
+   with drawn endpoints at the corners, never across a room or landing. */
+function trimSteppedCanopy(pts,label,segs,rooms,u,keep){
+  var best=null,tol=Math.max(0.07,0.12*u),base=polyArea(pts);
+  [{vertical:true,s:1},{vertical:true,s:-1},{vertical:false,s:1},{vertical:false,s:-1}].forEach(function(tr){
+    [1,-1].forEach(function(mirror){
+      function T(p){return tr.vertical?{x:mirror*p.x,y:tr.s*p.y}:{x:mirror*p.y,y:tr.s*p.x};}
+      function F(p){return tr.vertical?{x:mirror*p.x,y:tr.s*p.y}:{x:tr.s*p.y,y:mirror*p.x};}
+      var pp=pts.map(T),B=bbox(pp),t=T(label),protectedPts=rooms.concat(keep||[]).map(T),h=[],v=[];
+      segs.forEach(function(s){
+        var a=T({x:s[0],y:s[1]}),b=T({x:s[2],y:s[3]});
+        if(Math.abs(a.y-b.y)<tol&&Math.abs(a.x-b.x)>=3*u&&Math.abs(a.y-t.y)<68*u&&
+           Math.min(a.x,b.x)<t.x+65*u&&Math.max(a.x,b.x)>t.x-100*u)h.push({n:(a.y+b.y)/2,l:Math.min(a.x,b.x),r:Math.max(a.x,b.x)});
+        if(Math.abs(a.x-b.x)<tol&&Math.abs(a.y-b.y)>=2*u&&Math.abs(a.x-t.x)<105*u&&
+           Math.min(a.y,b.y)<t.y+55*u&&Math.max(a.y,b.y)>t.y-68*u)v.push({n:(a.x+b.x)/2,l:Math.min(a.y,b.y),r:Math.max(a.y,b.y)});
+      });
+      function covered(lines,c,lo,hi){return unionCoverage(lines.filter(function(x){return Math.abs(c-x.n)<tol;})
+        .map(function(x){return[x.l,x.r];}),lo,hi)/Math.max(0.01,hi-lo);}
+      for(var i=0;i<pp.length;i++){
+        var a=pp[i],b=pp[(i+1)%pp.length];
+        if(Math.abs(a.x-b.x)>tol||a.x>=t.x-6*u||a.x<t.x-90*u)continue;
+        var x0=a.x,ey1=Math.max(a.y,b.y),ey0=Math.min(a.y,b.y);
+        if(ey1<t.y-2*u||ey0>t.y-7*u)continue;
+        h.forEach(function(p){
+          if(Math.abs(p.l-x0)>tol||p.n<ey0+u||p.n>t.y-5*u||p.r>t.x+18*u||p.r<x0+8*u)return;
+          var x1=p.r;
+          h.forEach(function(q){
+            if(Math.abs(q.l-x1)>tol||q.r<t.x+7*u||q.r>t.x+80*u||q.n>p.n-5*u||q.n<p.n-50*u)return;
+            var x2=q.r,Y=B.y1+0.1*u,outer=null;
+            for(var j=0;j<pp.length;j++){
+              var c=pp[j],d=pp[(j+1)%pp.length];
+              if(Math.abs(c.x-d.x)<tol||x2<Math.min(c.x,d.x)-tol||x2>Math.max(c.x,d.x)+tol)continue;
+              var yy=c.y+(d.y-c.y)*(x2-c.x)/(d.x-c.x);
+              if(yy>t.y+5*u&&(outer===null||yy>outer))outer=yy;
+            }
+            if(outer===null||outer-q.n>120*u)return;
+            var mid=covered(v,x1,q.n,p.n),rib=covered(v,x2,q.n,outer);
+            if(mid<0.82||rib<0.67||!v.some(function(r){return Math.abs(r.n-x2)<tol&&Math.abs(r.l-q.n)<tol;}))return;
+            function box(xa,xb,y){return[{x:xa,y:y},{x:xb,y:y},{x:xb,y:Y},{x:xa,y:Y}];}
+            var aa=box(x0-0.1*u,x1,p.n),bb=box(x1,x2,q.n);
+            if(protectedPts.some(function(p){return pointInPoly(p,aa)||pointInPoly(p,bb);})){
+              return;
+            }
+            var trimmed=unionPolygons([pp,aa,bb],true);
+            if(!trimmed||pointInPoly(t,trimmed)||polyArea(trimmed)<base*0.62||
+               protectedPts.some(function(p){return pointInPoly(p,pp)&&!pointInOrOn(p,trimmed,tol);}))return;
+            var score=mid+rib+Math.min((q.r-p.l)/(55*u),1)*0.16;
+            if(!best||score>best.score)best={pts:cleanPoly(trimmed.map(F)),score:score};
+          });
+        });
+      }
+    });
+  });
+  return best?best.pts:null;
+}
+
 function schedulePair(f,label,doc,outlines){
   var u=label.u,unit=label.scaleDenom*label.scaleDenom/1e6,r=label._region;
   var tx=doc.texts.filter(function(t){return t.x>=label.x-132*u&&t.x<=label.x+20*u&&
@@ -2404,9 +2513,19 @@ function schedulePair(f,label,doc,outlines){
     if(match.some(function(o){return Math.hypot(o.dx-m.dx,o.dy-m.dy)>2.3*au&&o.score>m.score-0.028;}))return;
     var b=markedA.b, ra=polyArea(markedA.pts)/(b.w*b.h);
     if(ra<0.98||b.w<7*u||b.h<7*u||b.w>35*u||b.h>35*u||b.w/b.h>1.45||b.h/b.w>1.45)return;
-    var cut=g.pts,holes=[];
+    var cut=g.pts,holes=[],keep=[];
+    function toArch(p){return map(m.dx,m.dy,p);}
+    var original=g.pts.map(toArch),bboxNow=bbox(original);
+    var detail=doc.segs.filter(function(s){return Math.max(s[0],s[2])>=bboxNow.x0-4*au&&Math.min(s[0],s[2])<=bboxNow.x1+4*au&&
+      Math.max(s[1],s[3])>=bboxNow.y0-4*au&&Math.min(s[1],s[3])<=bboxNow.y1+4*au;});
+    var shaft=markedA.pts.map(toArch);
     for(var i=0;i<deductions.length;i++){
       var q=deductions[i];if(q===markedA)continue;
+      var proj=q.pts.map(toArch);
+      var YES=isStairCorridor(proj,shaft,original,detail,doc.texts,au);
+      if(YES){
+        keep=keep.concat(proj);continue;
+      }
       if(q.pts.every(function(t){return pointInPoly(t,cut)&&!pointOnBoundary(t,cut,0.05*u);}))holes.push(q.pts);
       else{
         var next=unionPolygons([cut,q.pts],true);
@@ -2414,9 +2533,13 @@ function schedulePair(f,label,doc,outlines){
         cut=cleanPoly(next);
       }
     }
-    var arch= cut.map(function(p){return map(m.dx,m.dy,p);});
+    var arch=cut.map(toArch);
+    var covers=doc.texts.filter(function(t){return isCanopyText(t.text)&&pointInPoly(t,arch);});
+    for(var j=0;j<covers.length;j++){
+      var trimmed=trimSteppedCanopy(arch,covers[j],detail,archRooms,au,keep);
+      if(trimmed)arch=trimmed;
+    }
     var archHoles=holes.map(function(hole){return hole.map(function(p){return map(m.dx,m.dy,p);});});
-    var original=g.pts.map(function(p){return map(m.dx,m.dy,p);});
     if(archRooms.some(function(t){return pointInPoly(t,original)&&
       (!pointInPoly(t,arch)||archHoles.some(function(hole){return pointInPoly(t,hole);}));}))return;
     var outdoors=doc.texts.filter(function(t){return inBox(t,archRegion)&&isOutdoorText(t.text)&&
