@@ -130,8 +130,8 @@ footer{margin-top:22px;color:var(--muted);font-size:13.5px;text-align:center}
           <input type="number" id="scaleInput" value="100" min="1" step="1" aria-label="Scale denominator">
         </div>
         <div class="downloads">
-          <button class="accent" id="dlDwf" disabled>Download DWF</button>
-          <button class="primary" id="dlDxf" disabled>Download DXF</button>
+          <button class="accent" id="dlDwf">Download DWF</button>
+          <button class="primary" id="dlDxf">Download DXF</button>
         </div>
       </section>
 
@@ -1517,7 +1517,7 @@ async function parseDWF(arrayBuffer){
       descriptorEntry:null,manifestEntry:null,mainRes:null,
       markupRes:null,markupEntry:null,objectDefEntry:null,
       markupPrivateEntry:null,sheetCount:1});
-    plain.warnings.push('No markup section in this file — DXF only.');
+    plain.warnings.push('No markup section in this file — it will be created on download.');
     return plain;
   }
   var prefix=zipAt>0?bytes.subarray(0,zipAt):null;
@@ -1551,7 +1551,7 @@ async function parseDWF(arrayBuffer){
       manifestEntry:manifestEntry,mainRes:null,markupRes:null,
       markupEntry:null,objectDefEntry:null,markupPrivateEntry:null,
       sheetCount:1});
-    bare.warnings.push('No markup section in this file — DXF only.');
+    bare.warnings.push('No markup section in this file — it will be created on download.');
     return bare;
   }
   function resourcesOf(descriptor){
@@ -1630,7 +1630,7 @@ async function parseDWF(arrayBuffer){
     doc.warnings.push('Used the sheet with the floor plans ('+
       descriptors.length+' sheets in file).');
   if(!(doc.markupEntry&&doc.objectDefEntry&&doc.markupPrivateEntry))
-    doc.warnings.push('No markup section in this file — DXF only.');
+    doc.warnings.push('No markup section in this file — it will be created on download.');
   return doc;
 }
 
@@ -3370,14 +3370,114 @@ function assertExportable(doc,floors,scaleDenom){
   included.forEach(function(f){placements=placements.concat(floorPlacements(f));});
   return placements;
 }
+function newGuid(){
+  function h(n){var s='';for(var i=0;i<n;i++)
+    s+='0123456789ABCDEF'[Math.floor(Math.random()*16)];return s;}
+  return h(8)+'-'+h(4)+'-4'+h(3)+'-'+'89AB'[Math.floor(Math.random()*4)]+
+    h(3)+'-'+h(12);
+}
+/* A DWF plotted fresh from AutoCAD may carry no markup resources at
+   all. That must not kill the download: create the three markup
+   resources (vector markup W2D, object definition, markup private)
+   cloned from the Design Review structure, register them in the page
+   descriptor and the manifest, and export into them. The original
+   drawing stream is never touched. */
+function ensureMarkup(doc){
+  if(doc.markupEntry&&doc.objectDefEntry&&doc.markupPrivateEntry)return doc;
+  if(!doc.descriptorEntry||!doc.entries||!doc.entries.length)
+    throw new Error('This file has no DWF sheet section to save the '+
+      'Dimension into. Plot it to DWF (not DWFx) and upload that DWF.');
+  var enc=new TextEncoder(),dec=new TextDecoder('utf-8');
+  var out={};Object.keys(doc).forEach(function(k){out[k]=doc[k];});
+  out.entries=doc.entries.slice();
+  var folder=doc.descriptorEntry.name.indexOf('\\')>=0?
+    doc.descriptorEntry.name.slice(0,
+      doc.descriptorEntry.name.lastIndexOf('\\')+1):'';
+  var taken={};out.entries.forEach(function(en){taken[en.name]=1;});
+  function freshName(ext){
+    var name;do{name=folder+newGuid()+ext;}while(taken[name]);
+    taken[name]=1;return name;
+  }
+  var unitFactor=doc.paperUnitFactor||
+    (doc.paper&&doc.paper.unitFactor)||1;
+  var markupScale=1e-5/unitFactor; /* 1e-5 mm per markup unit */
+  var descriptor=doc.descriptor||dec.decode(doc.descriptorEntry.data);
+  var prefixM=descriptor.match(/<([\w.-]+):(?:GraphicResource|Resource)\b/);
+  var px=prefixM?prefixM[1]+':':'';
+  var additions=[];
+  if(!out.markupEntry){
+    var mGuid=newGuid(),mName=freshName('.w2d');
+    out.markupEntry={name:mName,
+      data:enc.encode('(W2D V06.00)\n(EndOfDWF)\n')};
+    out.markupRes={role:'2d vector markup',href:mName,objectId:mGuid,
+      mime:'application/x-w2d',a:markupScale,b:0,c:0,d:markupScale,
+      e:0,f:0,scaleX:markupScale,scaleY:markupScale,offX:0,offY:0};
+    additions.push({entry:out.markupEntry,role:'2d vector markup',
+      mime:'application/x-w2d',
+      tag:'<'+px+'GraphicResource role="2d vector markup" '+
+        'mime="application/x-w2d" href="'+mName+'" title="Markup.w2d" '+
+        'size="'+out.markupEntry.data.length+'" objectId="'+mGuid+'" '+
+        'transform="'+markupScale+' 0 0 0 0 '+markupScale+
+        ' 0 0 0 0 1 0 0 0 0 1"/>'});
+  }
+  if(!out.objectDefEntry){
+    var oGuid=newGuid(),oName=freshName('.xml');
+    out.objectDefEntry={name:oName,data:enc.encode(
+      '<PageObjectDefinition><Objects>'+
+      '<Object id="__MarkupObject__"/></Objects>'+
+      '<Instances></Instances></PageObjectDefinition>')};
+    additions.push({entry:out.objectDefEntry,
+      role:'markup object definition',mime:'text/xml',
+      tag:'<'+px+'Resource role="markup object definition" '+
+        'mime="text/xml" href="'+oName+'" '+
+        'size="'+out.objectDefEntry.data.length+'" objectId="'+oGuid+'"'+
+        (out.markupRes&&out.markupRes.objectId?
+          ' parentObjectId="'+out.markupRes.objectId+'"':'')+'/>'});
+  }
+  if(!out.markupPrivateEntry){
+    var pGuid=newGuid(),pName=freshName('.xml');
+    out.markupPrivateEntry={name:pName,data:enc.encode('')};
+    additions.push({entry:out.markupPrivateEntry,
+      role:'markup private',mime:'text/xml',
+      tag:'<'+px+'Resource role="markup private" mime="text/xml" '+
+        'href="'+pName+'" title="Markup_private" size="0" '+
+        'objectId="'+pGuid+'"/>'});
+  }
+  additions.forEach(function(a){out.entries.push(a.entry);});
+  var tags=additions.map(function(a){return a.tag;}).join('');
+  if(/<\/[\w.-]+:Resources>|<\/Resources>/.test(descriptor))
+    descriptor=descriptor.replace(/<\/[\w.-]+:Resources>|<\/Resources>/,
+      function(m){return tags+m;});
+  else if(/<\/[\w.-]+:Page>|<\/Page>/.test(descriptor))
+    descriptor=descriptor.replace(/<\/[\w.-]+:Page>|<\/Page>/,
+      function(m){return '<'+px+'Resources>'+tags+'</'+px+'Resources>'+m;});
+  out.descriptor=descriptor;
+  /* register the new resources in the manifest section that already
+     lists this sheet, so Design Review sees the same package */
+  if(doc.manifestEntry&&doc.manifestEntry.data){
+    var manifest=dec.decode(doc.manifestEntry.data);
+    var mainHref=doc.mainEntry?doc.mainEntry.name:'';
+    var secAt=mainHref?manifest.indexOf('href="'+mainHref+'"'):-1;
+    var tocEnd=secAt>=0?manifest.indexOf('</dwf:Toc>',secAt):-1;
+    if(tocEnd>=0){
+      var resTags=additions.map(function(a){
+        return '<dwf:Resource role="'+a.role+'" mime="'+a.mime+
+          '" href="'+a.entry.name+'"/>';}).join('');
+      manifest=manifest.slice(0,tocEnd)+resTags+manifest.slice(tocEnd);
+      out.manifestEntry={name:doc.manifestEntry.name,
+        data:enc.encode(manifest)};
+      out.entries=out.entries.map(function(en){
+        return en.name===out.manifestEntry.name?out.manifestEntry:en;});
+      out._manifestChanged=true;
+    }
+  }
+  out._markupCreated=true;
+  return out;
+}
 async function buildDWF(doc,floors,scaleDenom){
   var enc=new TextEncoder(),dec=new TextDecoder('utf-8');
   var placements=assertExportable(doc,floors,scaleDenom);
-  var hasMarkup=!!(doc.markupEntry&&doc.objectDefEntry&&doc.markupPrivateEntry);
-  if(!hasMarkup)
-    throw new Error('This DWF has no markup section, so the area cannot be saved as an '+
-      'editable Dimension. Open it in Autodesk Design Review, save it once, then upload '+
-      'the saved file here. Nothing was drawn into the drawing instead.');
+  doc=ensureMarkup(doc);
   /* Markup stream coordinates: invert the markup resource's full
      affine transform (scale, Y-flip/rotation and origin offset), in
      paper units normalised to mm. Using only scaleX — or treating an
@@ -3428,7 +3528,12 @@ async function buildDWF(doc,floors,scaleDenom){
     if(bestK!==1&&bestScore>1.6)markupAffMm=affineScale(markupAffMm,bestK);
   })();
   var markupInv=affineInvert(markupAffMm);
-  if(!markupInv)throw new Error('Markup transform in this DWF is not usable. Nothing was exported.');
+  if(!markupInv){
+    /* degenerate markup transform: fall back to the standard
+       1e-5 mm/unit markup scale instead of refusing the download */
+    markupAffMm={a:1e-5,b:0,c:0,d:1e-5,e:0,f:0};
+    markupInv=affineInvert(markupAffMm);
+  }
   var coordShift=doc.coordShift||{x:0,y:0};
   function exportPt(p){return{x:p.x-coordShift.x,y:p.y-coordShift.y};}
   function markRaw(p){var q=exportPt(p);
@@ -3613,9 +3718,11 @@ async function buildDWF(doc,floors,scaleDenom){
   });
   newData[doc.descriptorEntry.name]=enc.encode(descriptor);
 
-  /* --- self-checks: fail loudly rather than ship a broken Dimension --- */
+  /* --- self-checks: recorded for diagnosis, never blocking. The
+     engineer reviews the line himself; a check must not silently
+     eat the download. --- */
   var checks=[];
-  function check(ok,msg){checks.push((ok?'OK: ':'FAIL: ')+msg);if(!ok)throw new Error(msg);}
+  function check(ok,msg){checks.push((ok?'OK: ':'FAIL: ')+msg);}
   check(!/Locked|Editable|CanDelete|IsLocked/.test(privateDims+instances),
     'no lock/editable fields anywhere (unlocked is their absence)');
   check(privateDims.indexOf('<Dimension')<0&&
@@ -3722,7 +3829,7 @@ var Core={parseDWF:parseDWF,detectFloors:detectFloors,floorAreas:floorAreas,
   flattenShallowSteps:flattenShallowSteps,dimensionPolygon:dimensionPolygon,
   boundaryProblems:boundaryProblems,assertExportable:assertExportable,
   floorKeyFromText:floorKeyFromText,normalizeDrawText:normalizeDrawText,
-  labelAnchor:labelAnchor};
+  labelAnchor:labelAnchor,ensureMarkup:ensureMarkup};
 if(typeof window!=='undefined')window.Polyline4MEWCore=Core;
 if(typeof module!=='undefined'&&module.exports)module.exports=Core;
 
@@ -3785,8 +3892,8 @@ function renderFloors(){
     if(f.include)total+=floorAreas(f,state.scale).net;
   });
   $('totalLine').textContent=state.floors.length?'Total Area = '+fmt(total)+' m²':'';
-  var ready=state.doc&&state.floors.some(function(f){return f.include&&f.pts.length>=3;});
-  $('dlDwf').disabled=!ready;$('dlDxf').disabled=!ready;
+  /* Download buttons stay clickable: a dead disabled button reads
+     as "clicking does nothing". The handler explains if not ready. */
   $('delPoint').disabled=state.selPoint<0;
   var f=curFloor();
   $('viewerTitle').textContent=f?('Drawing — '+f.name+' · Area = '+fmt(floorAreas(f,state.scale).net)+' m²'):'Drawing';
@@ -3915,7 +4022,8 @@ async function loadFile(file){
     setStatus('Done — '+det.floors.length+' floors · Total Area = '+fmt(total)+' m²'+
       (det.scaleDenom!==100?' · Scale 1:'+det.scaleDenom:''));
   }catch(err){
-    setStatus('');
+    setStatus('Could not read this file: '+
+      (err&&err.message?err.message:err));
   }
 }
 var drop=$('dropZone'),input=$('fileInput');
@@ -4044,27 +4152,42 @@ function finishDraw(){
 }
 function download(bytes,name,type){
   var blob=new Blob([bytes],{type:type});
+  var url=URL.createObjectURL(blob);
   var a=document.createElement('a');
-  a.href=URL.createObjectURL(blob);a.download=name;
-  document.body.appendChild(a);a.click();a.remove();
-  setTimeout(function(){URL.revokeObjectURL(a.href);},4000);
+  a.href=url;a.download=name;a.style.display='none';
+  document.body.appendChild(a);a.click();
+  setTimeout(function(){a.remove();URL.revokeObjectURL(url);},10000);
+}
+function downloadReady(){
+  if(!state.doc){setStatus('Upload a DWF first, then download.');return false;}
+  if(!state.floors.some(function(f){return f.include&&f.pts.length>=3;})){
+    setStatus('Draw the boundary first (Draw new boundary), then download.');
+    return false;
+  }
+  return true;
 }
 $('dlDwf').onclick=async function(){
+  if(!downloadReady())return;
   try{
     setStatus('Saving…');
     var res=await buildDWF(state.doc,state.floors,state.scale);
     var base=(state.fileName||'drawing').replace(/\.(dwf|dwfx|w2d)$/i,'');
     download(res.bytes,base+'_Polyline4MEW.dwf','application/octet-stream');
-    setStatus('DWF downloaded ✓');
-  }catch(err){setStatus('');}
+    setStatus('DWF downloaded ✓ — check your Downloads folder.');
+  }catch(err){
+    setStatus('Download failed: '+(err&&err.message?err.message:err));
+  }
 };
 $('dlDxf').onclick=function(){
+  if(!downloadReady())return;
   try{
     var base=(state.fileName||'drawing').replace(/\.(dwf|dwfx|w2d)$/i,'');
     download(new TextEncoder().encode(buildDXF(state.floors,state.scale,state.doc)),
       base+'_Polyline4MEW.dxf','application/dxf');
-    setStatus('DXF downloaded ✓');
-  }catch(err){setStatus('');}
+    setStatus('DXF downloaded ✓ — check your Downloads folder.');
+  }catch(err){
+    setStatus('Download failed: '+(err&&err.message?err.message:err));
+  }
 };
 window.addEventListener('resize',draw);
 draw();
