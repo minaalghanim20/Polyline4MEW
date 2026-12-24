@@ -434,7 +434,7 @@ var RE_GARDEN=/\bGARDEN\b|حديقه/;
 var RE_LEWAN=/^\s*(?:LEW[AA]N|LIW[AA]N|LIWAAN|LEWAAN|ليوان|الليوان)\s*$/;
 var RE_TERRACE=/\b(TERRACE|BALCONY|COURTYARD|OPEN TO SKY)\b|تراس|شرفه|بلكونه|حوش|فناء|مكشوف/;
 var RE_OPEN_ROOF=/^\s*(?:ROOF|ROOF TERRACE|UNENCLOSED ROOF|OPEN ROOF|سطح|السطح|سطح مكشوف)\s*$/;
-var RE_VOID=/\b(OPEN TO (BELOW|LOWER)|DOUBLE[- ]HEIGHT VOID|STAIR VOID|FLOOR VOID|VOID ABOVE)\b|مفتوح (علي|على) (الدور|الطابق) (الاسفل|السفلي)|فراغ (فوق|السلم|الدرج)|فراغ ارتفاع مزدوج/;
+var RE_VOID=/\b(OPEN TO (BELOW|LOWER)|DOUBLE[- ]HEIGHT VOID|STAIR VOID|FLOOR VOID)\b|مفتوح (علي|على) (الدور|الطابق) (الاسفل|السفلي)|فراغ (فوق|السلم|الدرج)|فراغ ارتفاع مزدوج/;
 var RE_LIFT=/\b(LIFT|ELEVATOR)\b|مصعد/;
 var RE_STAIR=/\b(STAIR|STAIRS|UP)\b|درج|سلم/;
 var RE_WC=/\b(W\.?C\.?|BATH|TOILET)\b|حمام|مرحاض|دوره مياه/;
@@ -520,6 +520,7 @@ var lv=m[1];
 key=lv==='BASEMENT'?'BASEMENT':lv==='GROUND'?'GROUND':
 LEVELS[parseInt(lv,10)]||null;
 }
+if(!key&&/^ROOF\s+(?:FLOOR\s+)?(?:AREA\s+)?PLAN(?:\s+1\s*[/:]\s*\d+(?:\.\d+)?)?$/.test(s))key='ROOF';
 if(!key&&titleLike&&/^(BASEMENT|B1|B2)\b/.test(s)&&plan)key='BASEMENT';
 /* Arabic: مسقط/مخطط + ordinal, or a title starting with
 الدور/الطابق/السرداب/الأرضي ... (room labels mentioning a
@@ -2419,7 +2420,7 @@ function inBox(p,b,t){
 t=t||0;return p.x>=b.x0-t&&p.x<=b.x1+t&&p.y>=b.y0-t&&p.y<=b.y1+t;
 }
 /* ---- floor detection ---- */
-var FLOOR_ORDER={'BASEMENT':0,'GROUND':1,'FIRST':2,'SECOND':3,'THIRD':4,'FOURTH':5,'FIFTH':6,'SIXTH':7,'SEVENTH':8,'EIGHTH':9,'NINTH':10,'TENTH':11};
+var FLOOR_ORDER={'BASEMENT':0,'GROUND':1,'FIRST':2,'SECOND':3,'THIRD':4,'FOURTH':5,'FIFTH':6,'SIXTH':7,'SEVENTH':8,'EIGHTH':9,'NINTH':10,'TENTH':11,'ROOF':12};
 function floorTitle(key){return key.charAt(0)+key.slice(1).toLowerCase()+' Floor';}
 /* Some calculation drawings give a plain gross outline and separate
 lettered deductions, with the corresponding written totals off the
@@ -2920,7 +2921,7 @@ joined title; word order is handled by textVariants. */
 var shorts=doc.texts.filter(function(t){
 var n=normalizeDrawText(t.text);
 return n.length>=2&&n.length<=34&&
-/(مسقط|مخطط|الدور|دور|طابق|ارضي|الاول|الثاني|الثالث|الرابع|الخامس|السادس|سرداب|بدروم|قبو|مساح[ههات]|حساب|PLAN|FLOOR|GROUND|BASEMENT|FIRST|SECOND|THIRD|FOURTH|FIFTH|AREA)/.test(n);
+/(مسقط|مخطط|الدور|دور|طابق|ارضي|الاول|الثاني|الثالث|الرابع|الخامس|السادس|سرداب|بدروم|قبو|مساح[ههات]|حساب|PLAN|FLOOR|GROUND|BASEMENT|FIRST|SECOND|THIRD|FOURTH|FIFTH|AREA|ROOF)/.test(n);
 }).slice().sort(function(a,b){return a.y-b.y||a.x-b.x;});
 for(var i=0;i<shorts.length;i++){
 var group=[shorts[i]];
@@ -2968,6 +2969,7 @@ for(var vi=0;vi<vs.length&&!done;vi++){
 var txt=vs[vi],m;
 m=txt.match(/(?:SCALE|SC\.?|مقياس الرسم|المقياس|مقياس)\s*[:=\-]?\s*1\s*[\/:]\s*(\d+(?:\.\d+)?)/);
 if(!m)m=txt.match(/(?:SCALE|SC\.?|مقياس الرسم|المقياس|مقياس)\s*[:=\-]?\s*(\d+(?:\.\d+)?)\s*[\/:]\s*1\b/);
+if(!m&&floorKeyFromText(t.text)?.plan)m=txt.match(/\bPLAN\s+1\s*[/:]\s*(\d+(?:\.\d+)?)$/);
 if(m&&validScale(parseFloat(m[1]))){
 scaleMarks.push({denom:parseFloat(m[1]),x:t.x,y:t.y,explicit:true});
 done=true;break;
@@ -4162,6 +4164,7 @@ check.push('a small rectangle does not establish an architectural floor');
 if(arch&&roomsInside<2&&unplaced.some(function(t){
 var b=bbox(pts), dx=Math.max(b.x0-t.x,0,t.x-b.x1),dy=Math.max(b.y0-t.y,0,t.y-b.y1);
 return Math.hypot(dx,dy)<75*u;}))check.push('candidate does not enclose the plan rooms');
+if(key==='ROOF'&&arch&&!areaPlan&&!areaRegistration&&doc.texts.some(function(t){return inRegion(t,r)&&pointInPoly(t,pts)&&textMatches(t.text,RE_OPEN_ROOF);}))check.push('open roof could not be separated from the enclosed footprint');
 if(check.length)
 warnings.push(floorTitle(key)+': CHECK — '+check.join('; '));
 var out={key:key,name:floorTitle(key),pts:pts,lift:lift,holes:holes,region:r,source:source,
@@ -4271,7 +4274,7 @@ c.f.source+='; repeated unlabelled lift verified against the calculation deducti
 // A title without a confirmed outline is still a floor on the drawing.
 // Do not silently substitute the nearest small square or drop that floor.
 missingKeys.forEach(function(key){
-floors.push({key:key,name:floorTitle(key),pts:[],lift:null,holes:[],include:true,
+floors.push({key:key,name:floorTitle(key),pts:[],lift:null,holes:[],include:key!=='ROOF',
 scaleDenom:scaleDenom,scaleFound:scaleFound,check:['no confirmed floor boundary']});
 });
 floors.sort(function(a,b){return (FLOOR_ORDER[a.key]??99)-(FLOOR_ORDER[b.key]??99);});
@@ -4367,6 +4370,126 @@ their floors; geometry-only outlines on unlabelled sheets
 floor sheets exist, so no Dimension lands on an elevation. An
 area-calculation sheet is merged into its architectural floor as
 a second placement on that sheet, same boundary and same area. */
+/* An upper shaft may omit the LIFT text. Transfer only the expected
+   location, never an unverified cut. Trace real wall edges on the
+   target and independently check the paired calculation plan. */
+function verticalOpenings(floors,sheets){
+function scale(f){return f.scaleDenom||100;}
+function mapBox(r,from,to,right){
+var a=bbox(from.pts),b=bbox(to.pts),k=scale(from)/scale(to),dx=(right?b.x1:b.x0)-(right?a.x1:a.x0)*k,dy=b.y0-a.y0*k;
+return{x0:r.x0*k+dx,x1:r.x1*k+dx,y0:r.y0*k+dy,y1:r.y1*k+dy};
+}
+function localBox(segs,r,t){return segs.filter(function(s){
+return Math.max(s[0],s[2])>=r.x0-t&&Math.min(s[0],s[2])<=r.x1+t&&Math.max(s[1],s[3])>=r.y0-t&&Math.min(s[1],s[3])<=r.y1+t;
+});}
+function boxRing(b){return[{x:b.x0,y:b.y0},{x:b.x1,y:b.y0},{x:b.x1,y:b.y1},{x:b.x0,y:b.y1}];}
+function boxCenter(b){return{x:(b.x0+b.x1)/2,y:(b.y0+b.y1)/2};}
+function move(b,x,y){return{x0:b.x0+x,x1:b.x1+x,y0:b.y0+y,y1:b.y1+y};}
+function traceBox(segs,hint,u,limit){
+var local=localBox(segs,hint,4*u),vals={x0:[],x1:[],y0:[],y1:[]};
+for(var key of Object.keys(vals)){
+var ix=key[0]==='x'?0:1,other=1-ix,center=hint[key];
+var bounds=ix?[hint.x0,hint.x1]:[hint.y0,hint.y1];
+var axes=new Map();
+local.forEach(function(s){
+if(Math.abs(s[ix]-s[ix+2])>.035*u||Math.abs(s[other]-s[other+2])<1*u)return;
+if(Math.abs(s[ix]-center)>limit*u)return;
+var coord=s[ix],id=Math.round(coord/(.035*u));
+var c=axes.get(id);if(!c){c={v:coord,iv:[]};axes.set(id,c);}
+c.iv.push([Math.min(s[other],s[other+2]),Math.max(s[other],s[other+2])]);
+});
+axes.forEach(function(c){
+var cov=unionCoverage(c.iv,bounds[0]+1*u,bounds[1]-1*u)/(bounds[1]-bounds[0]-2*u);
+if(cov>=.62)vals[key].push({v:c.v,s:cov-Math.abs(c.v-center)*.48/u});
+});
+vals[key].sort(function(a,b){return b.s-a.s;});
+if(!vals[key].length)return null;
+}
+var out={x0:vals.x0[0].v,x1:vals.x1[0].v,y0:vals.y0[0].v,y1:vals.y1[0].v};
+if(Math.abs((out.x1-out.x0)-(hint.x1-hint.x0))>1.05*u||Math.abs((out.y1-out.y0)-(hint.y1-hint.y0))>1.05*u)return null;
+return out;
+}
+function calcPlan(f){
+if(f.areaPlan)return{map:function(b){return move(b,f.areaPlan.dx,f.areaPlan.dy);},sheet:sheets[f.sheetIndex||0],lift:f.areaPlan.lift||pairedLift(f),a:f.areaPlan};
+return null;
+}
+floors.forEach(function(f){
+if(f.lift||f.areaOnly||!f.pts.length||FLOOR_ORDER[f.key]<2)return;
+var sec=sheets[f.sheetIndex||0],ac=calcPlan(f),u=100/scale(f);
+if(!sec||!ac)return;
+var src=floors.filter(function(p){return !p.areaOnly&&p.lift&&p.pts.length&&FLOOR_ORDER[p.key]<FLOOR_ORDER[f.key]&&calcPlan(p);}).sort(function(a,b){return FLOOR_ORDER[b.key]-FLOOR_ORDER[a.key];});
+if(!src.length)return;
+var p=src[0],prev=calcPlan(p),proposals=[];
+[true,false].forEach(function(right){
+var hint=mapBox(p.lift,p,f,right),r=traceBox(sec.segs,hint,u,1.6);
+if(!r||!boxRing(r).every(function(q){return pointInPoly(q,f.pts);}))return;
+var local=localBox(sec.segs,r,2*u), pos=boxCenter(r);
+if(sec.texts.some(function(t){return isRoomText(t.text)&&inBox(t,r);}))return;
+var cr=ac.map(r), calc=traceBox(ac.sheet.segs,cr,u,.75);
+var b=prev.lift, token=b&&prev.sheet.texts.find(function(t){return /^[A-Z]$/i.test(t.text.trim())&&inBox(t,b);});
+var repeated=!!(calc&&token&&ac.sheet.texts.some(function(t){return t.text.trim().toUpperCase()===token.text.trim().toUpperCase()&&inBox(t,calc);}));
+var cap=false;
+if(f.key==='ROOF'){
+var corners=boxRing(r);
+cap=local.some(function(s){return [0,1].some(function(j){var v=corners[j],w=corners[j+2];
+return Math.min(Math.hypot(s[0]-v.x,s[1]-v.y)+Math.hypot(s[2]-w.x,s[3]-w.y),Math.hypot(s[0]-w.x,s[1]-w.y)+Math.hypot(s[2]-v.x,s[3]-v.y))<2*u;});});
+// A roof schedule can show the outside of the lift core instead of
+// its clear shaft. Register the measured architectural hole only
+// where the mapped shaft falls inside that confirmed footprint.
+var outer={x0:cr.x0-2*u,x1:cr.x1+2*u,y0:cr.y0-2*u,y1:cr.y1+2*u};
+var enclosure=traceBox(ac.sheet.segs,outer,u,.65);
+cap=cap&&!!enclosure&&boxRing(cr).every(function(q){return inBox(q,enclosure);})&&boxRing(cr).every(function(q){return inBox(q,ac.a.region)&&pointInPoly({x:q.x-ac.a.dx,y:q.y-ac.a.dy},f.pts);});
+}
+if(!repeated&&!cap)return;
+if(!proposals.some(function(q){var qc=boxCenter(q);return Math.hypot(qc.x-pos.x,qc.y-pos.y)<.55*u;}))proposals.push(r);
+});
+if(proposals.length===1){
+f.lift=Object.assign(proposals[0],{on:true});
+f.areaPlan.lift=Object.assign(ac.map(f.lift),{on:true});
+f.source+='; shaft traced against the preceding floor and both plans';
+}
+});
+/* A crossed space is a local upper-floor void. A continuous opening
+   can run through any number of levels: each upper slab with the same
+   X or an open-to-below label is cut; a later slab with actual rooms
+   is not cut merely because the lower floor had a void there. */
+floors.forEach(function(f){
+if(f.areaOnly||!f.pts.length||!f.region)return;
+var below=floors.filter(function(o){return !o.areaOnly&&o.pts.length&&FLOOR_ORDER[o.key]<FLOOR_ORDER[f.key];})
+.sort(function(a,b){return FLOOR_ORDER[b.key]-FLOOR_ORDER[a.key];})[0];
+if(!below)return;
+var sec=sheets[f.sheetIndex||0],u=100/scale(f), bb=bbox(f.pts),scope=localBox(sec.segs,bb,0);
+var pos=new Map(),neg=[];
+function key(x,y){return x+','+y;}
+scope.forEach(function(s){
+var x0=Math.min(s[0],s[2]),x1=Math.max(s[0],s[2]),y0=Math.min(s[1],s[3]),y1=Math.max(s[1],s[3]);
+var w=x1-x0,h=y1-y0;
+if(w<22*u||h<22*u||w>145*u||h>145*u)return;
+var b={x0:x0,x1:x1,y0:y0,y1:y1};
+if(!boxRing(b).every(function(p){return pointInPoly(p,f.pts)&&!pointOnBoundary(p,f.pts,.08*u);}))return;
+if((s[2]-s[0])*(s[3]-s[1])>0){var id=key(Math.round(x0/u),Math.round(y0/u));if(!pos.has(id))pos.set(id,[]);pos.get(id).push(b);}
+else neg.push(b);
+});
+neg.forEach(function(r){
+var a=r.x0,u0=r.y0, hits=[];
+for(var i=-1;i<=1;i++)for(var j=-1;j<=1;j++)hits=hits.concat(pos.get(key(Math.round(a/u)+i,Math.round(u0/u)+j))||[]);
+if(!hits.some(function(v){return ['x0','y0','x1','y1'].every(function(k){return Math.abs(v[k]-r[k])<.2*u;});}))return;
+var ring=boxRing(r),c=boxCenter(r),local=localBox(scope,r,3*u);
+if((f.holes||[]).some(function(h){return pointInPoly(c,h);})||(f.lift&&inBox(c,f.lift)))return;
+if(sec.texts.some(function(t){return isRoomText(t.text)&&inBox(t,r);}))return;
+if(polygonSupported(ring,local,u)<.74)return;
+if(![true,false].some(function(right){return boxRing(mapBox(r,f,below,right)).every(function(q){return pointInPoly(q,below.pts);});}))return;
+(f.holes||(f.holes=[])).push(ring);
+if(f.areaSheetPlan){
+var a=f.areaSheetPlan,k=f.scaleDenom/a.scaleDenom;
+var dx=a.pts[0].x-f.pts[0].x*k,dy=a.pts[0].y-f.pts[0].y*k;
+(a.holes||(a.holes=[])).push(ring.map(function(q){return{x:q.x*k+dx,y:q.y*k+dy};}));
+}
+f.source+='; X-marked upper opening excluded';
+});
+});
+}
+
 function detectAllFloors(doc){
 var sheets=(doc.sheets&&doc.sheets.length)?doc.sheets:[doc];
 if(sheets.length===1){
@@ -4374,6 +4497,7 @@ var single=detectFloors(sheets[0]);
 single.floors.forEach(function(f){
 f.sheetIndex=sheets[0].sheetIndex||0;
 f.sheetName=sheets[0].sheetName||'';});
+verticalOpenings(single.floors,sheets);
 applyLiftPolicy(single.floors);
 return single;
 }
@@ -4414,6 +4538,7 @@ return false;
 floors.sort(function(a,b){
 var d=(FLOOR_ORDER[a.key]??99)-(FLOOR_ORDER[b.key]??99);
 return d||((a.sheetIndex||0)-(b.sheetIndex||0));});
+verticalOpenings(floors,sheets);
 applyLiftPolicy(floors);
 var scaleDenom=100,scaleFound=false;
 perSheet.forEach(function(r){
@@ -5188,7 +5313,7 @@ floorPlacements:floorPlacements,applyLiftPolicy:applyLiftPolicy,clipOutdoorReces
 buildDWF:buildDWF,buildDXF:buildDXF,parseW2D:parseW2D,polyArea:polyArea,unzip:unzip,
 flattenShallowSteps:flattenShallowSteps,dimensionPolygon:dimensionPolygon,
 boundaryProblems:boundaryProblems,assertExportable:assertExportable,
-floorKeyFromText:floorKeyFromText,normalizeDrawText:normalizeDrawText,
+floorKeyFromText:floorKeyFromText,normalizeDrawText:normalizeDrawText,verticalOpenings:verticalOpenings,
 labelAnchor:labelAnchor,ensureMarkup:ensureMarkup,whipDictionary:WhipZlib.getDictionary};
 if(typeof window!=='undefined')window.Polyline4MEWCore=Core;
 if(typeof module!=='undefined'&&module.exports)module.exports=Core;
