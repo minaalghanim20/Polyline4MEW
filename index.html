@@ -4737,6 +4737,9 @@ var out=new Uint8Array(stripped.length);
 for(var i=0;i<stripped.length;i++)out[i]=stripped.charCodeAt(i)&0xFF;
 return{data:out,changed:true};
 }
+// Keep the editable Area2D properties and the W2D fill at the same opacity.
+var AREA_FILL_RGBA=[255,255,0,51]; // Yellow at Design Review Fill Transparency 80% (20% alpha).
+var AREA_FILL_PACKED=(AREA_FILL_RGBA[0]<<24)|(AREA_FILL_RGBA[1]<<16)|(AREA_FILL_RGBA[2]<<8)|AREA_FILL_RGBA[3];
 var AREA2D_FORMAT=
 '<FormatProperties Guid="{A10D0A88-7D86-45B3-B4D8-B92AB957C933}">'+
 '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50001" Name="FONT" Enabled="true" StrValue="Arial" ModifierType="0" ModifierUIntVal="0"/>'+
@@ -4747,7 +4750,7 @@ var AREA2D_FORMAT=
 '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50006" Name="TEXTALIGNMENT" Enabled="true" IntValue="0" ModifierType="0" ModifierUIntVal="0"/>'+
 '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50007" Name="TEXTCOLOR" Enabled="true" UIntValue="-16776961" ModifierType="0" ModifierUIntVal="0"/>'+
 '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50008" Name="LINECOLOR" Enabled="false" UIntValue="-16776961" ModifierType="0" ModifierUIntVal="0"/>'+
-'<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50009" Name="FILLCOLOR" Enabled="true" UIntValue="-65409" ModifierType="0" ModifierUIntVal="0"/>'+
+'<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50009" Name="FILLCOLOR" Enabled="true" UIntValue="'+AREA_FILL_PACKED+'" ModifierType="0" ModifierUIntVal="0"/>'+
 '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50010" Name="LINEWEIGHT" Enabled="false" DblValue="0.25" ModifierType="0" ModifierUIntVal="0"/>'+
 '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50011" Name="LINEPATTERN" Enabled="false" IntValue="0" ModifierType="0" ModifierUIntVal="0"/>'+
 '<FormatProperty Guid="{617C964C-2237-48D7-BE44-6E6BFE882316}" Type="50012" Name="ARROW_START" Enabled="false" IntValue="0" ModifierType="0" ModifierUIntVal="0"/>'+
@@ -5064,7 +5067,7 @@ var dimName='Dimension:~ '+sqUnits+' sq units';
 var anchor=labelAnchor(dimPts,null);
 var nodeId=allocNodeId();
 markupText+="\n(Node "+nodeId+" 'AC_AREA_"+f.suffix+"')\n"+
-'(Color 255,255,0,127)\nF\nP '+dimPts.length+' '+dimPts.map(markPt).join(' ')+'\n'+
+'(Color '+AREA_FILL_RGBA.join(',')+')\nF\nP '+dimPts.length+' '+dimPts.map(markPt).join(' ')+'\n'+
 'f\n(Color 255,0,0,255)(Font (Name \'MS Shell Dlg\') (Height '+fontHeight+'))\n'+
 '(Text '+markPt(anchor)+" '~ "+sqUnits+" sq units')\n";
 var pointsAttr=dimPts.concat([dimPts[0],anchor]).map(function(p){
