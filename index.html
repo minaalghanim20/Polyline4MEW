@@ -4387,6 +4387,78 @@ a second placement on that sheet, same boundary and same area. */
 /* An upper shaft may omit the LIFT text. Transfer only the expected
    location, never an unverified cut. Trace real wall edges on the
    target and independently check the paired calculation plan. */
+/* The area-calculation footprint gives a useful outline, but its
+   edges need not coincide with the actual outer wall faces. Use the
+   architectural linework to place each confirmed exterior edge. */
+function refineExteriorWalls(floors,sheets){
+floors.forEach(function(f){
+if(f.areaOnly||!f.pts||f.pts.length<4||!f.region||(f.check&&f.check.length))return;
+var doc=sheets[f.sheetIndex||0];if(!doc)return;
+var pts=f.pts,u=100/(f.scaleDenom||100),bb=bbox(pts),tol=.035*u,groups=[new Map(),new Map()];
+var orientation=Math.sign(pts.reduce(function(a,p,i){var q=pts[(i+1)%pts.length];return a+p.x*q.y-p.y*q.x;},0));
+if(!orientation)return;
+doc.segs.forEach(function(s){
+if(Math.max(s[0],s[2])<bb.x0-6*u||Math.min(s[0],s[2])>bb.x1+6*u||
+Math.max(s[1],s[3])<bb.y0-6*u||Math.min(s[1],s[3])>bb.y1+6*u)return;
+for(var ax=0;ax<2;ax++){
+var v=1-ax,len=Math.abs(s[v]-s[v+2]);
+if(Math.abs(s[ax]-s[ax+2])>tol||len<1*u)continue;
+var c=(s[ax]+s[ax+2])/2,k=Math.round(c/(.012*u)),row=groups[ax].get(k);
+if(!row){row={c:c,iv:[],max:0};groups[ax].set(k,row);}
+if(len>row.max){row.max=len;row.c=c;}
+row.iv.push([Math.min(s[v],s[v+2]),Math.max(s[v],s[v+2])]);
+}
+});
+var out=pts.map(function(p){return{x:p.x,y:p.y};}),changes=0;
+pts.forEach(function(p,i){
+var n=(i+1)%pts.length,q=pts[n],v=Math.abs(p.x-q.x)<=tol,h=Math.abs(p.y-q.y)<=tol;
+if(v===h)return;
+var axis=v?'x':'y',other=v?'y':'x',dir=(v?-1:1)*Math.sign(q[other]-p[other])*orientation;
+var c=(p[axis]+q[axis])/2,lo=Math.min(p[other],q[other]),hi=Math.max(p[other],q[other]),L=hi-lo;
+if(L<8*u)return;
+// A diagonal corner needs its own intersection. Do not distort it to
+// fit an axis that only describes the next or previous edge.
+var prev=pts[(i+pts.length-1)%pts.length],next=pts[(n+1)%pts.length];
+if(Math.abs(prev[other]-p[other])>tol||Math.abs(next[other]-q[other])>tol)return;
+var candidates=[];
+groups[v?0:1].forEach(function(row){
+var off=(row.c-c)*dir;if(off<-.24*u||off>6*u)return;
+var cov=unionCoverage(row.iv,lo,hi)/L;if(cov<.16)return;
+var low=unionCoverage(row.iv,lo,lo+.25*L)/(.25*L),high=unionCoverage(row.iv,hi-.25*L,hi)/(.25*L);
+candidates.push({off:off,c:row.c,cov:cov,ends:Math.min(low,high),iv:row.iv});
+});
+var near=candidates.filter(function(a){return Math.abs(a.off)<=.24*u&&a.cov>=.78;});
+near.sort(function(a,b){return Math.abs(a.off)-Math.abs(b.off)||b.cov-a.cov;});
+var wall=near[0];
+if(!wall&&!candidates.some(function(a){return Math.abs(a.off)<=.24*u&&a.cov>=.32;})){
+// A larger inward trim is allowed only where both outer and inner
+// wall faces exist, separated by real wall thickness. Long aligned
+// runs on both ends allow a door or window opening in the wall.
+var outer=candidates.filter(function(a){
+return a.off>.24*u&&a.off<=2.4*u&&a.cov>=.70&&a.ends>=.22&&
+candidates.some(function(b){return b.off-a.off>=1.1*u&&b.off-a.off<=3*u&&b.cov>=.60&&b.ends>=.20;});
+}).sort(function(a,b){return a.off-b.off;});
+wall=outer[0];
+}
+if(!wall||Math.abs(wall.c-c)<.0005*u)return;
+out[i][axis]=wall.c;out[n][axis]=wall.c;changes++;
+});
+if(!changes)return;
+var next=cleanPoly(out),prevArea=polyArea(pts),a=polyArea(next);
+if(next.length<4||Math.abs(a-prevArea)>prevArea*.045||boundaryProblems(next,f.region,f.scaleDenom||100).length)return;
+var local=doc.texts.filter(function(t){return isRoomText(t.text)&&inBox(t,bb)&&pointInPoly(t,pts);});
+if(local.some(function(t){return !pointInPoly(t,next);}))return;
+if((f.holes||[]).some(function(h){return h.some(function(p){return !pointInOrOn(p,next,.08*u);});}))return;
+if(f.lift&&!pointInPoly({x:(f.lift.x0+f.lift.x1)/2,y:(f.lift.y0+f.lift.y1)/2},next))return;
+if(f.areaSheetPlan){
+var copy=f.areaSheetPlan,k=(f.scaleDenom||100)/copy.scaleDenom;
+var dx=copy.pts[0].x-pts[0].x*k,dy=copy.pts[0].y-pts[0].y*k;
+copy.pts=next.map(function(p){return{x:p.x*k+dx,y:p.y*k+dy};});
+}
+f.pts=next;f.source+='; outer edges aligned to architectural walls';
+});
+}
+
 function verticalOpenings(floors,sheets){
 function scale(f){return f.scaleDenom||100;}
 function mapBox(r,from,to,right){
@@ -4511,6 +4583,7 @@ var single=detectFloors(sheets[0]);
 single.floors.forEach(function(f){
 f.sheetIndex=sheets[0].sheetIndex||0;
 f.sheetName=sheets[0].sheetName||'';});
+refineExteriorWalls(single.floors,sheets);
 verticalOpenings(single.floors,sheets);
 applyLiftPolicy(single.floors);
 return single;
@@ -4552,6 +4625,7 @@ return false;
 floors.sort(function(a,b){
 var d=(FLOOR_ORDER[a.key]??99)-(FLOOR_ORDER[b.key]??99);
 return d||((a.sheetIndex||0)-(b.sheetIndex||0));});
+refineExteriorWalls(floors,sheets);
 verticalOpenings(floors,sheets);
 applyLiftPolicy(floors);
 var scaleDenom=100,scaleFound=false;
@@ -5001,7 +5075,7 @@ function fmtInch(mm){return String(parseFloat((mm/25.4).toPrecision(12)));}
 Replace only markup nodes identified as this tool's earlier output. */
 var knownNodes=new Set(),removedIds=[];
 var markupStrip=stripStreamAppendage(doc.markupEntry.data,
-/\(Node (\d+) 'AC_AREA_[A-Z0-9_]+'\)\n\(Color 255,255,0,127\)\nF\nP \d+ [-\d ,]+\nf\n\(Color 255,0,0,255\)\(Font \(Name 'MS Shell Dlg'\) \(Height \d+\)\)\n\(Text [-\d,]+ '~ \d+ sq units'\)\n/g,
+/\(Node (\d+) 'AC_AREA_[A-Z0-9_]+'\)\n\(Color 255,255,0,(?:127|51)\)\nF\nP \d+ [-\d ,]+\nf\n\(Color 255,0,0,255\)\(Font \(Name 'MS Shell Dlg'\) \(Height \d+\)\)\n\(Text [-\d,]+ '~ \d+ sq units'\)\n/g,
 function(block,id){knownNodes.add(id);return '';});
 var priv=dec.decode(doc.markupPrivateEntry.data);
 var obj=dec.decode(doc.objectDefEntry.data);
@@ -5330,7 +5404,7 @@ floorPlacements:floorPlacements,applyLiftPolicy:applyLiftPolicy,clipOutdoorReces
 buildDWF:buildDWF,buildDXF:buildDXF,parseW2D:parseW2D,polyArea:polyArea,unzip:unzip,
 flattenShallowSteps:flattenShallowSteps,dimensionPolygon:dimensionPolygon,
 boundaryProblems:boundaryProblems,assertExportable:assertExportable,
-floorKeyFromText:floorKeyFromText,normalizeDrawText:normalizeDrawText,verticalOpenings:verticalOpenings,
+floorKeyFromText:floorKeyFromText,normalizeDrawText:normalizeDrawText,verticalOpenings:verticalOpenings,refineExteriorWalls:refineExteriorWalls,
 labelAnchor:labelAnchor,ensureMarkup:ensureMarkup,whipDictionary:WhipZlib.getDictionary};
 if(typeof window!=='undefined')window.Polyline4MEWCore=Core;
 if(typeof module!=='undefined'&&module.exports)module.exports=Core;
