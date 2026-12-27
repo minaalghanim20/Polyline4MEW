@@ -2372,6 +2372,77 @@ loops.push({pts:pts,closed:true,linework:true});
 });
 return loops.sort(function(a,b){return polyArea(b.pts)-polyArea(a.pts);}).slice(0,240);
 }
+
+/* ---- contours with openings bridged ----
+An outer wall stops at every door, garage opening and gate, so a floor
+whose entrance sits in the outer wall has no closed loop at all and the
+plan reads as "no confirmed floor boundary". Join dangling wall ends that
+continue the same line across a gap of at most ~1.2 m, then walk loops
+exactly as lineworkContours does. Only used on one floor's region, never
+on a whole sheet. */
+function bridgedContours(segs,u,gap){
+if(segs.length>60000)return [];
+var nodes=new Map(),edges=[],seen=new Set(),tol=0.05;
+function node(x,y){
+var key=Math.round(x/tol)+','+Math.round(y/tol), v=nodes.get(key);
+if(!v){v={key:key,p:{x:x,y:y},out:[]};nodes.set(key,v);}
+return v;
+}
+function link(a,b){
+if(a===b)return;
+var key=a.key<b.key?a.key+'/'+b.key:b.key+'/'+a.key;
+if(seen.has(key))return;seen.add(key);
+var f={a:a,b:b},g={a:b,b:a};f.rev=g;g.rev=f;
+a.out.push(f);b.out.push(g);edges.push(f,g);
+}
+segs.forEach(function(s){
+if(Math.hypot(s[2]-s[0],s[3]-s[1])<2*u)return;
+link(node(s[0],s[1]),node(s[2],s[3]));
+});
+if(gap>0){
+var dang=[];
+nodes.forEach(function(v){if(v.out.length===1)dang.push(v);});
+for(var i=0;i<dang.length;i++){
+var d=dang[i];if(d.out.length!==1)continue;
+var other=d.out[0].b.p,dx=d.p.x-other.x,dy=d.p.y-other.y,L=Math.hypot(dx,dy);
+if(L<0.01)continue;dx/=L;dy/=L;
+var best=null;
+for(var j=0;j<dang.length;j++){
+if(j===i)continue;
+var e=dang[j];if(e.out.length!==1)continue;
+var vx=e.p.x-d.p.x,vy=e.p.y-d.p.y,dist=Math.hypot(vx,vy);
+if(dist<0.02||dist>gap)continue;
+if((vx*dx+vy*dy)/dist<0.94)continue;
+var o2=e.out[0].b.p,ex=e.p.x-o2.x,ey=e.p.y-o2.y,L2=Math.hypot(ex,ey);
+if(L2<0.01)continue;
+if((ex*-dx+ey*-dy)/L2<0.90)continue;
+if(!best||dist<best.dist)best={e:e,dist:dist};
+}
+if(best)link(d,best.e);
+}
+}
+nodes.forEach(function(v){
+v.out.sort(function(a,b){return Math.atan2(a.b.p.y-v.p.y,a.b.p.x-v.p.x)-
+Math.atan2(b.b.p.y-v.p.y,b.b.p.x-v.p.x);});
+v.out.forEach(function(e,i){e.rev.next=v.out[(i+v.out.length-1)%v.out.length];});
+});
+var loops=[];
+edges.forEach(function(e){
+if(e.used)return;
+var walk=[],f=e,guard=0;
+while(!f.used&&guard++<400000){f.used=true;walk.push(f.a.p);f=f.next;}
+if(f!==e||walk.length<3||walk.length>400)return;
+var stack=[];walk.concat([walk[0]]).forEach(function(pt){
+if(stack.length>1&&pt===stack[stack.length-2])stack.pop();else stack.push(pt);});
+if(stack[0]===stack[stack.length-1])stack.pop();
+while(stack.length>3&&stack[1]===stack[stack.length-1]){stack.shift();stack.pop();}
+if(new Set(stack).size!==stack.length)return;
+var pts=cleanPoly(stack),b=bbox(pts);
+if(pts.length>=4&&b.w>=7*u&&b.h>=7*u&&polyArea(pts)>=49*u*u)
+loops.push({pts:pts,closed:true,linework:true});
+});
+return loops.sort(function(a,b){return polyArea(b.pts)-polyArea(a.pts);}).slice(0,240);
+}
 function polygonSupported(pts,segs,u){
 if(!pts||pts.length<3)return 0;
 var b=bbox(pts),tol=Math.max(0.18,0.5*u);
@@ -3429,6 +3500,122 @@ if(score>bestScore){bestScore=score;best=c;}
 });
 return best||(label.isArea?label._cand[0]:null);
 }
+
+/* An open roof terrace drawn at the level of a floor plan has a closed
+parapet outline but only a small enclosed structure inside it. When the
+plan carries no readable room labels (Arabic labels exploded into shapes)
+the outline itself cannot say which part is enclosed, and counting the
+whole parapet inflates the floor area. Find the enclosed structure: the
+plan's outline is sparse of dimension text, and a smaller wall loop inside
+it is dense. Only ever used when no other boundary was found. */
+function enclosedStructure(label,r,u,denom){
+var pad=12*u,segs=[];
+for(var i=0;i<doc.segs.length;i++){var s=doc.segs[i];
+if(Math.max(s[0],s[2])<r.x0-pad||Math.min(s[0],s[2])>r.x1+pad||
+Math.max(s[1],s[3])<r.y0-pad||Math.min(s[1],s[3])>r.y1+pad)continue;
+segs.push(s);}
+if(segs.length<40)return null;
+var loops=bridgedContours(segs,u,12*u);
+if(!loops.length)return null;
+var k=denom*denom/1e6,cands=[];
+loops.forEach(function(lp){
+var m2=polyArea(lp.pts)*k;
+if(m2<20||m2>6000)return;
+var b=bbox(lp.pts);
+if(b.cx<r.x0||b.cx>r.x1||b.y0<r.y0-5*u||b.y1>r.y1+5*u)return;
+if(frameLike(lp.pts,u))return;
+var texts=0;
+for(var i=0;i<doc.texts.length;i++){var t=doc.texts[i];
+if(t.x>=b.x0&&t.x<=b.x1&&t.y>=b.y0&&t.y<=b.y1&&pointInPoly(t,lp.pts))texts++;}
+cands.push({pts:lp.pts,m2:m2,texts:texts,density:texts/m2});
+});
+if(cands.length<2)return null;
+cands.sort(function(a,b){return b.m2-a.m2;});
+var outer=cands[0];
+if(outer.m2<60)return null;          /* no floor-sized outline here */
+if(outer.density>0.35)return null;   /* a normal, dimension-dense plan */
+var pick=null;
+for(var i=1;i<cands.length;i++){
+var c=cands[i];
+if(c.m2>outer.m2*0.6||c.m2<outer.m2*0.05)continue;
+if(c.texts<4)continue;
+if(c.density<Math.max(0.35,outer.density*2))continue;
+if(polygonSupported(c.pts,segs,u)<0.8)continue;
+if(!pick||c.density>pick.density)pick=c;
+}
+if(pick)pick.outer=outer.pts;
+return pick;
+}
+/* Raster of the wall linework in one region, used to score a placement
+of an outline: the share of the outline that lands on drawn lines. */
+function wallRaster(region,u){
+var step=0.5,x0=region.x0-8*u,y0=region.y0-8*u;
+var w=Math.ceil((region.x1-region.x0+16*u)/step),h=Math.ceil((region.y1-region.y0+16*u)/step);
+if(w<4||h<4||w*h>4.5e6)return null;
+var grid=new Uint8Array(w*h);
+for(var i=0;i<doc.segs.length;i++){
+var s=doc.segs[i];
+if(Math.max(s[0],s[2])<region.x0-10*u||Math.min(s[0],s[2])>region.x1+10*u||
+Math.max(s[1],s[3])<region.y0-10*u||Math.min(s[1],s[3])>region.y1+10*u)continue;
+var dx=s[2]-s[0],dy=s[3]-s[1],L=Math.hypot(dx,dy);
+var n=Math.max(1,Math.ceil(L/(step*0.5)));
+for(var j=0;j<=n;j++){
+var gx=Math.floor((s[0]+dx*j/n-x0)/step),gy=Math.floor((s[1]+dy*j/n-y0)/step);
+if(gx>=0&&gx<w&&gy>=0&&gy<h)grid[gy*w+gx]=1;
+}
+}
+return {grid:grid,w:w,h:h,x0:x0,y0:y0,step:step};
+}
+function rasterSupport(ras,pts,dx,dy,sample){
+if(!ras)return 0;
+var hit=0,total=0,step=sample||ras.step;
+for(var i=0;i<pts.length;i++){
+var a=pts[i],b=pts[(i+1)%pts.length];
+var ex=b.x-a.x,ey=b.y-a.y,L=Math.hypot(ex,ey);
+if(L<0.2)continue;
+var n=Math.max(2,Math.ceil(L/(step*0.5)));
+for(var j=0;j<n;j++){
+var x=a.x+ex*j/n+dx,y=a.y+ey*j/n+dy;
+var gx=Math.floor((x-ras.x0)/step),gy=Math.floor((y-ras.y0)/step);
+total++;
+if(gx>=0&&gx<ras.w&&gy>=0&&gy<ras.h&&ras.grid[gy*ras.w+gx])hit++;
+}
+}
+return total?hit/total:0;
+}
+/* The area-calculation plan is the drawing's own statement of the
+counted area, but its position on the sheet has no fixed relation to the
+architectural plan: the plan titles sit at the panel edges, not over the
+plans. Search the placements that keep the outline inside the plan's
+region and score them against the wall linework, then refine the best
+one. Used only when the architectural plan has no boundary of its own
+(outer wall broken by openings). */
+function alignAreaPlanToWalls(pts,region,u){
+if(!pts||pts.length<3)return null;
+var bb=bbox(pts);
+var loX=region.x0-6*u-bb.x0,hiX=region.x1+6*u-bb.x1;
+var loY=region.y0-6*u-bb.y0,hiY=region.y1+6*u-bb.y1;
+if(hiX<loX||hiY<loY)return null;
+var ras=wallRaster(region,u);
+if(!ras)return null;
+var spanX=hiX-loX,spanY=hiY-loY;
+var coarse=Math.max(0.6,Math.min(spanX,spanY)/160);
+var best=null,x,y;
+for(x=loX;x<=hiX+1e-6;x+=coarse)for(y=loY;y<=hiY+1e-6;y+=coarse){
+var s=rasterSupport(ras,pts,x,y);
+if(!best||s>best.support)best={dx:x,dy:y,support:s};
+}
+if(!best)return null;
+var fine=coarse/6;
+for(x=best.dx-coarse;x<=best.dx+coarse;x+=fine)for(y=best.dy-coarse;y<=best.dy+coarse;y+=fine){
+var s2=rasterSupport(ras,pts,x,y);
+if(s2>best.support)best={dx:x,dy:y,support:s2};
+}
+if(best.support<0.60)return null;
+best.pts=pts.map(function(p){return{x:p.x+best.dx,y:p.y+best.dy};});
+best.support=polygonSupported(best.pts,doc.segs,u);
+return best.support>=0.55?best:null;
+}
 var missingKeys=[];
 Object.keys(byKey).sort(function(a,b){return FLOOR_ORDER[a]-FLOOR_ORDER[b];}).forEach(function(key){
 var group=byKey[key];
@@ -3521,7 +3708,13 @@ var cand=label._cand, pts=null,source='',areaPlan=null,areaRegistration=null;
 var archCand=bestCandidate(label);
 var archArea=archCand?archCand.area:0;
 var areaCand=bestCandidate(area);
-if(arch&&areaCand&&area&&!area.calcSchedule&&Math.abs(area.scaleDenom-denom)<0.001&&areaCand.area>=archArea*0.75){
+var terraceOnly=false;
+if(!archCand){
+var encl=enclosedStructure(label,r,u,denom);
+if(encl){pts=encl.pts;terraceOnly=true;
+source='enclosed structure inside an open roof or terrace';}
+}
+if(!pts&&arch&&areaCand&&area&&!area.calcSchedule&&Math.abs(area.scaleDenom-denom)<0.001&&areaCand.area>=archArea*0.75){
 /* translate the area-plan boundary onto the architectural plan by
 voting for the offset that lands its corners on wall endpoints */
 var dx0=label.x-area.x,dy0=label.y-area.y,votes={},bestVote=null;
@@ -3640,6 +3833,14 @@ tdx=bestAligned.dx;tdy=bestAligned.dy;
 var proposed=areaCand.pts.map(function(p){return{x:p.x+tdx,y:p.y+tdy};});
 var validated=textsInside(proposed,r,isRoomText)>0&&
 polygonSupported(proposed,doc.segs,u)>=0.48;
+if(!validated&&!archCand){
+var aligned=alignAreaPlanToWalls(areaCand.pts,r,u);
+if(aligned){
+pts=aligned.pts;
+areaPlan={dx:-aligned.dx,dy:-aligned.dy,region:area._region};
+source='boundary taken from the area-calculation plan, aligned to the architectural wall lines';
+}
+}
 if(validated){
 pts=proposed;
 /* exact offset back to the area-calculation plan, so the same final
@@ -4066,7 +4267,7 @@ warnings.push(floorTitle(key)+
 var roomsInside=doc.texts.filter(function(t){
 return inRegion(t,r)&&pointInPoly(t,pts)&&isRoomText(t.text);
 }).length;
-if(arch&&roomsInside===0)
+if(arch&&roomsInside===0&&!terraceOnly)
 check.push('no room labels inside the boundary — wrong outline?');
 var curM2=polyArea(pts)*denom*denom/1e6;
 var farPlan=(!arch||roomsInside===0||curM2<40)?
@@ -4159,7 +4360,7 @@ if(areaRegistration)areaRegistration=geometryRegistration(pts,areaCand.pts,denom
 }else check.push('garden-facing lewan: the enclosing wall could not be confirmed; check this floor');
 });
 if(polygonSupported(pts,doc.segs,u)<0.46)check.push('floor boundary has no matching wall evidence');
-if(arch&&area&&!areaPlan&&!areaRegistration)check.push('area-calculation plan was not aligned');
+if(arch&&area&&!areaPlan&&!areaRegistration&&!terraceOnly)check.push('area-calculation plan was not aligned');
 var holes=[], undecided=[];
 doc.texts.forEach(function(t){
 if(!inRegion(t,r)||!pointInPoly(t,pts))return;
@@ -4173,12 +4374,15 @@ roomsInside=doc.texts.filter(function(t){return inRegion(t,r)&&pointInPoly(t,pts
 isRoomText(t.text)&&!isLiftText(t.text);}).length;
 var unplaced=doc.texts.filter(function(t){return inRegion(t,r)&&isRoomText(t.text)&&
 !pointInPoly(t,pts);});
-if(arch&&roomsInside<2&&polyArea(pts)*denom*denom/1e6<55)
+if(arch&&!terraceOnly&&roomsInside<2&&polyArea(pts)*denom*denom/1e6<55)
 check.push('a small rectangle does not establish an architectural floor');
 if(arch&&roomsInside<2&&unplaced.some(function(t){
 var b=bbox(pts), dx=Math.max(b.x0-t.x,0,t.x-b.x1),dy=Math.max(b.y0-t.y,0,t.y-b.y1);
 return Math.hypot(dx,dy)<75*u;}))check.push('candidate does not enclose the plan rooms');
 if(key==='ROOF'&&arch&&!areaPlan&&!areaRegistration&&doc.texts.some(function(t){return inRegion(t,r)&&pointInPoly(t,pts)&&textMatches(t.text,RE_OPEN_ROOF);}))check.push('open roof could not be separated from the enclosed footprint');
+if(terraceOnly)
+warnings.push(floorTitle(key)+': only the enclosed structure was counted ('+
+(polyArea(pts)*denom*denom/1e6).toFixed(2)+' m²); the rest of the plan reads as open roof or terrace.');
 if(check.length)
 warnings.push(floorTitle(key)+': CHECK — '+check.join('; '));
 var out={key:key,name:floorTitle(key),pts:pts,lift:lift,holes:holes,region:r,source:source,
@@ -5404,7 +5608,7 @@ floorPlacements:floorPlacements,applyLiftPolicy:applyLiftPolicy,clipOutdoorReces
 buildDWF:buildDWF,buildDXF:buildDXF,parseW2D:parseW2D,polyArea:polyArea,unzip:unzip,
 flattenShallowSteps:flattenShallowSteps,dimensionPolygon:dimensionPolygon,
 boundaryProblems:boundaryProblems,assertExportable:assertExportable,
-floorKeyFromText:floorKeyFromText,normalizeDrawText:normalizeDrawText,verticalOpenings:verticalOpenings,refineExteriorWalls:refineExteriorWalls,
+floorKeyFromText:floorKeyFromText,normalizeDrawText:normalizeDrawText,verticalOpenings:verticalOpenings,refineExteriorWalls:refineExteriorWalls,bridgedContours:bridgedContours,
 labelAnchor:labelAnchor,ensureMarkup:ensureMarkup,whipDictionary:WhipZlib.getDictionary};
 if(typeof window!=='undefined')window.Polyline4MEWCore=Core;
 if(typeof module!=='undefined'&&module.exports)module.exports=Core;
