@@ -674,24 +674,40 @@ return segs;
 Bridge only matching wall ends, never the sheet, and keep the loop that
 holds the most rooms. */
 function bridgedFloorRing(doc,label,r,u,denom){
-var segs=wallSegsIn(doc,r,u);
-if(segs.length<8)return null;
-var loops=bridgedContours(segs,u,12*u);
-if(!loops.length)return null;
-var k=denom*denom/1e6,best=null;
+var wall=wallSegsIn(doc,r,u);
+var all=[],i,s;
+for(i=0;i<doc.segs.length;i++){
+s=doc.segs[i];
+if(Math.max(s[0],s[2])<r.x0||Math.min(s[0],s[2])>r.x1||
+Math.max(s[1],s[3])<r.y0||Math.min(s[1],s[3])>r.y1)continue;
+all.push(s);
+}
+var tries=[{segs:wall,gap:12*u,why:'walls, 1.2 m'},
+{segs:wall,gap:20*u,why:'walls, 2.0 m'},
+{segs:all,gap:12*u,why:'all linework, 1.2 m'}];
+var notes=[];
+for(var t=0;t<tries.length;t++){
+var segs=tries[t].segs;
+if(!segs||segs.length<8){notes.push(tries[t].why+': '+((segs&&segs.length)||0)+' segments');continue;}
+var loops=bridgedContours(segs,u,tries[t].gap);
+if(!loops.length){notes.push(tries[t].why+': no closed loop');continue;}
+var k=denom*denom/1e6,best=null,rejected=null;
 loops.forEach(function(lp){
 var m2=polyArea(lp.pts)*k;
-if(m2<20||m2>6000)return;
-if(boundaryProblems(lp.pts,r,denom).length)return;
-var rooms=doc.texts.filter(function(t){
-return t.x>=r.x0&&t.x<=r.x1&&t.y>=r.y0&&t.y<=r.y1&&
-pointInPoly(t,lp.pts)&&isRoomText(t.text);}).length;
-if(!rooms&&!label.isArea)return;
+if(m2<20||m2>6000){rejected=rejected||'area '+m2.toFixed(0)+' m2 out of range';return;}
+var bad=boundaryProblems(lp.pts,r,denom);
+if(bad.length){rejected=rejected||bad[0];return;}
+var rooms=doc.texts.filter(function(tx){
+return tx.x>=r.x0&&tx.x<=r.x1&&tx.y>=r.y0&&tx.y<=r.y1&&
+pointInPoly(tx,lp.pts)&&isRoomText(tx.text);}).length;
+if(!rooms&&!label.isArea){rejected=rejected||'no room labels inside';return;}
 var score=rooms*100+Math.min(m2,500)*0.16;
 if(!best||score>best.score)best={score:score,pts:lp.pts};
 });
-if(!best)return null;
-return {pts:best.pts,source:'outer walls traced across openings'};
+if(best)return {pts:best.pts,source:'outer walls traced across openings'};
+notes.push(tries[t].why+': '+loops.length+' loops, '+rejected);
+}
+return {reason:notes.join(' | ')};
 }
 
 function boundaryProblems(pts,region,scaleDenom){
@@ -3906,7 +3922,7 @@ if(bestArch)arch=bestArch.label;
 present, place it there rather than nowhere. */
 var label=arch||area, r=label._region;
 var denom=label.scaleDenom||scaleDenom, u=label.u||(100/denom);
-var cand=label._cand, pts=null,source='',areaPlan=null,areaRegistration=null;
+var cand=label._cand, pts=null,source='',areaPlan=null,areaRegistration=null,wallTraceWhy=null;
 var archCand=bestCandidate(label);
 var archArea=archCand?archCand.area:0;
 var areaCand=bestCandidate(area);
@@ -3916,9 +3932,17 @@ if(!archCand){
 better answer than a bridged ring, so only bridge when there is none. */
 var areaPlanAvailable=!!(arch&&areaCand&&area&&!area.calcSchedule&&
 Math.abs(area.scaleDenom-denom)<0.001&&areaCand.area>=archArea*0.75);
+if(!areaPlanAvailable&&key==='ROOF'){
+var roofRing=bridgedFloorRing(doc,label,r,u,denom);
+if(roofRing&&roofRing.pts&&!doc.texts.some(function(t){
+return inRegion(t,r)&&pointInPoly(t,roofRing.pts)&&textMatches(t.text,RE_OPEN_ROOF);})){
+pts=roofRing.pts;source=roofRing.source;
+}
+}
 if(!areaPlanAvailable&&key!=='ROOF'){
 var bridgedRing=bridgedFloorRing(doc,label,r,u,denom);
-if(bridgedRing){pts=bridgedRing.pts;source=bridgedRing.source;}
+if(bridgedRing&&bridgedRing.pts){pts=bridgedRing.pts;source=bridgedRing.source;}
+else wallTraceWhy=bridgedRing&&bridgedRing.reason;
 }
 }
 if(!pts&&!archCand){
@@ -4605,7 +4629,8 @@ c.indexOf('no room labels inside the boundary')===0||
 c.indexOf('the outline is the sheet frame')===0;});
 if(rescuable&&!terraceOnly&&!areaPlan){
 var rescue=bridgedFloorRing(doc,label,r,u,denom);
-if(rescue){
+if(rescue&&!rescue.pts&&rescue.reason)wallTraceWhy=rescue.reason;
+if(rescue&&rescue.pts){
 var rescueCheck=boundaryProblems(rescue.pts,r,denom);
 var rescueRooms=doc.texts.filter(function(t){
 return inRegion(t,r)&&pointInPoly(t,rescue.pts)&&isRoomText(t.text);}).length;
@@ -4614,6 +4639,7 @@ pts=rescue.pts;source=rescue.source;check=rescueCheck;roomsInside=rescueRooms;
 }
 }
 }
+if(!pts&&wallTraceWhy)check.push('wall trace: '+wallTraceWhy);
 if(check.length)
 warnings.push(floorTitle(key)+': CHECK — '+check.join('; '));
 var out={key:key,name:floorTitle(key),pts:pts,lift:lift,holes:holes,region:r,source:source,
@@ -4732,7 +4758,8 @@ if(key!=='ROOF')labels.forEach(function(l){
 if(lastTry||l.key!==key)return;
 var lr=regionFor(l),ld=l.scaleDenom||scaleDenom,lu=100/ld;
 var br=bridgedFloorRing(doc,l,lr,lu,ld);
-if(br&&!boundaryProblems(br.pts,lr,ld).length)lastTry={pts:br.pts,region:lr,source:br.source,denom:ld};
+if(br&&!br.pts&&br.reason)wallTraceWhy=br.reason;
+if(br&&br.pts&&!boundaryProblems(br.pts,lr,ld).length)lastTry={pts:br.pts,region:lr,source:br.source,denom:ld};
 });
 if(lastTry){
 floors.push({key:key,name:floorTitle(key),pts:lastTry.pts,lift:null,holes:[],
@@ -4741,7 +4768,8 @@ scaleDenom:lastTry.denom,scaleFound:scaleFound,check:[]});
 return;
 }
 floors.push({key:key,name:floorTitle(key),pts:[],lift:null,holes:[],include:key!=='ROOF',
-scaleDenom:scaleDenom,scaleFound:scaleFound,check:['no confirmed floor boundary']});
+scaleDenom:scaleDenom,scaleFound:scaleFound,
+check:['no confirmed floor boundary'].concat(wallTraceWhy?['wall trace: '+wallTraceWhy]:[])});
 });
 
 /* Shaft with no readable label. Arabic labels on some drawings are
