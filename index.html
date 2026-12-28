@@ -735,6 +735,13 @@ if(cos<-0.985)problems.push('boundary spikes out to a single point');
 }
 }
 function cross(o,a,b){return(a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x);}
+/* a floor outline never visits the same point twice; a repeated vertex
+pinches the ring into two lobes that fill as a bow-tie */
+var pinched=false;
+for(i=0;i<pts.length&&!pinched;i++)
+for(var k=i+1;k<pts.length;k++)
+if(Math.hypot(pts[i].x-pts[k].x,pts[i].y-pts[k].y)<0.05*u){pinched=true;break;}
+if(pinched)problems.push('boundary crosses itself');
 var crossed=false;
 for(i=0;i<pts.length&&!crossed;i++){
 var a1=pts[i],a2=pts[(i+1)%pts.length];
@@ -749,6 +756,26 @@ Math.abs(d3)>1e-9&&Math.abs(d4)>1e-9){crossed=true;break;}
 }
 }
 if(crossed)problems.push('boundary crosses itself');
+if(!crossed&&pts.length<=400){
+function segDist(a,b,c,d){
+function ptSeg(p,q,r){
+var dx=r.x-q.x,dy=r.y-q.y,L2=dx*dx+dy*dy;
+if(L2<1e-12)return Math.hypot(p.x-q.x,p.y-q.y);
+var t=((p.x-q.x)*dx+(p.y-q.y)*dy)/L2;
+t=t<0?0:(t>1?1:t);
+return Math.hypot(p.x-(q.x+t*dx),p.y-(q.y+t*dy));
+}
+return Math.min(ptSeg(a,c,d),ptSeg(b,c,d),ptSeg(c,a,b),ptSeg(d,a,b));
+}
+for(i=0;i<pts.length&&!crossed;i++){
+var a1=pts[i],a2=pts[(i+1)%pts.length];
+for(var j=i+2;j<pts.length;j++){
+if(i===0&&j===pts.length-1)continue;
+if(segDist(a1,a2,pts[j],pts[(j+1)%pts.length])<0.02*u){crossed=true;break;}
+}
+}
+if(crossed)problems.push('boundary crosses itself');
+}
 return problems.filter(function(v,idx){return problems.indexOf(v)===idx;});
 }
 
@@ -5387,6 +5414,17 @@ if(!included.length)throw new Error('No floor boundary to save.');
 var placements=[];
 included.forEach(function(f){
 if(f.check&&f.check.length)throw new Error('No confirmed boundary for '+f.name+'.');
+/* the shape that actually gets exported is the Dimension polygon, an
+outset of the boundary. An outset can pinch at a sharp corner and fill as
+a bow-tie even when the boundary itself is sound, so the exported shape
+is checked for a repeated vertex too. */
+(function(dp){
+var u=100/(f.scaleDenom||scaleDenom||100);
+for(var i=0;i<dp.length;i++)
+for(var j=i+1;j<dp.length;j++)
+if(Math.hypot(dp[i].x-dp[j].x,dp[i].y-dp[j].y)<0.05*u)
+throw new Error('The exported outline for '+f.name+' crosses itself. Trace the floor again.');
+})(dimensionPolygon(f));
 var copies=floorPlacements(f), first=null;
 copies.forEach(function(copy){
 var m=placementMeasure(copy,scaleDenom);
