@@ -4567,6 +4567,26 @@ if(key==='ROOF'&&arch&&!areaPlan&&!areaRegistration&&doc.texts.some(function(t){
 if(terraceOnly)
 warnings.push(floorTitle(key)+': only the enclosed structure was counted ('+
 (polyArea(pts)*denom*denom/1e6).toFixed(2)+' m²); the rest of the plan reads as open roof or terrace.');
+/* A closed outline that is really one room block, or that misses the
+plan's rooms, is not this floor. Before refusing the floor, try the
+building outline joined across its wall openings, and accept it only if
+it passes every check the refused candidate failed. */
+var rescuable=check.some(function(c){
+return c.indexOf('a small rectangle does not establish')===0||
+c.indexOf('candidate does not enclose the plan rooms')===0||
+c.indexOf('no room labels inside the boundary')===0||
+c.indexOf('the outline is the sheet frame')===0;});
+if(rescuable&&!terraceOnly&&!areaPlan){
+var rescue=bridgedFloorRing(doc,label,r,u,denom);
+if(rescue){
+var rescueCheck=boundaryProblems(rescue.pts,r,denom);
+var rescueRooms=doc.texts.filter(function(t){
+return inRegion(t,r)&&pointInPoly(t,rescue.pts)&&isRoomText(t.text);}).length;
+if(!rescueCheck.length&&(rescueRooms>=2||!arch)){
+pts=rescue.pts;source=rescue.source;check=rescueCheck;roomsInside=rescueRooms;
+}
+}
+}
 if(check.length)
 warnings.push(floorTitle(key)+': CHECK — '+check.join('; '));
 var out={key:key,name:floorTitle(key),pts:pts,lift:lift,holes:holes,region:r,source:source,
@@ -4678,6 +4698,21 @@ c.f.source+='; repeated unlabelled lift verified against the calculation deducti
 // A title without a confirmed outline is still a floor on the drawing.
 // Do not silently substitute the nearest small square or drop that floor.
 missingKeys.forEach(function(key){
+/* no outline was accepted for this floor; try its walls joined across
+openings once, and keep the honest placeholder if that fails too */
+var lastTry=null;
+if(key!=='ROOF')labels.forEach(function(l){
+if(lastTry||l.key!==key)return;
+var lr=regionFor(l),ld=l.scaleDenom||scaleDenom,lu=100/ld;
+var br=bridgedFloorRing(doc,l,lr,lu,ld);
+if(br&&!boundaryProblems(br.pts,lr,ld).length)lastTry={pts:br.pts,region:lr,source:br.source,denom:ld};
+});
+if(lastTry){
+floors.push({key:key,name:floorTitle(key),pts:lastTry.pts,lift:null,holes:[],
+region:lastTry.region,source:lastTry.source,include:key!=='ROOF',
+scaleDenom:lastTry.denom,scaleFound:scaleFound,check:[]});
+return;
+}
 floors.push({key:key,name:floorTitle(key),pts:[],lift:null,holes:[],include:key!=='ROOF',
 scaleDenom:scaleDenom,scaleFound:scaleFound,check:['no confirmed floor boundary']});
 });
