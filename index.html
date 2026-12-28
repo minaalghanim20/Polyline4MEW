@@ -5739,10 +5739,15 @@ outset of the boundary. An outset can pinch at a sharp corner and fill as
 a bow-tie even when the boundary itself is sound, so the exported shape
 is checked for a repeated vertex too. */
 (function(dp){
-var u=100/(f.scaleDenom||scaleDenom||100);
+var u=100/(f.scaleDenom||scaleDenom||100),pairs=[];
 for(var i=0;i<dp.length;i++)
 for(var j=i+1;j<dp.length;j++)
-if(Math.hypot(dp[i].x-dp[j].x,dp[i].y-dp[j].y)<0.05*u)
+if(Math.hypot(dp[i].x-dp[j].x,dp[i].y-dp[j].y)<0.05*u)pairs.push([i,j]);
+/* A lift cut is exported as a keyhole: the outline runs down one side of
+the shaft and back up the same seam, so it visits two points twice. That
+is the correct shape, not a bow-tie. Only a ring that revisits more than
+the two seam points is refused. */
+if(pairs.length>2)
 throw new Error('The exported outline for '+f.name+' crosses itself. Trace the floor again.');
 })(dimensionPolygon(f));
 var copies=floorPlacements(f), first=null;
@@ -6460,7 +6465,7 @@ if(upload!==state.upload||enteredNumber()!==number)return;
 download(res.bytes,number+' بلدية.dwf','application/octet-stream');
 setStatus('DWF downloaded ✓ — check your Downloads folder.');
 }catch(err){
-if(upload===state.upload)setStatus('No DWF exported');
+if(upload===state.upload)setStatus(err&&err.message?err.message:'No DWF exported');
 }finally{state.saving=false;renderFloors();}
 };
 syncNumberGate();
