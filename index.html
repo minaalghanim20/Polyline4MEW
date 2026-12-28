@@ -616,6 +616,84 @@ return null;
 reasons the polygon must not be exported as-is (empty = plausible):
 outside its plan region, implausible real size/area at the drawing
 scale, self-crossing, or a diagonal spike instead of a floor shape. */
+/* ---- what a floor ring is allowed to be ----
+Three shapes have to be refused even when the contour walk returns them
+cleanly: the sheet's plot frame, a ring that fills the label region edge
+to edge, and a ring stitched out of hatch linework. */
+function segAngleBucket(s){
+var dx=s[2]-s[0],dy=s[3]-s[1],a=Math.atan2(dy,dx)*180/Math.PI;
+if(a<0)a+=180;
+return Math.round(a/3)*3%180;
+}
+/* Segments inside the floor region, without the plot frame and without
+the dominant diagonal hatch family. Orthogonal wall linework is kept
+whatever the hatch does; a diagonal family that owns a big share of the
+region is drawing fill, not walls. */
+function wallSegsIn(doc,r,u){
+var segs=[],i,s;
+for(i=0;i<doc.segs.length;i++){
+s=doc.segs[i];
+if(Math.max(s[0],s[2])<r.x0||Math.min(s[0],s[2])>r.x1||
+Math.max(s[1],s[3])<r.y0||Math.min(s[1],s[3])>r.y1)continue;
+if(Math.hypot(s[2]-s[0],s[3]-s[1])<1.2*u)continue;
+segs.push(s);
+}
+var frames=[];
+(doc.polys||[]).forEach(function(poly){
+if(!poly||poly.closed===false||!poly.pts||poly.pts.length!==4)return;
+var b=bbox(poly.pts),A=polyArea(poly.pts);
+if(!(b.w>0&&b.h>0))return;
+if(A/(b.w*b.h)<0.9)return;
+if(b.x0>r.x0+3*u||b.y0>r.y0+3*u||b.x1<r.x1-3*u||b.y1<r.y1-3*u)return;
+frames.push(b);
+});
+if(frames.length){
+segs=segs.filter(function(sg){
+return !frames.some(function(b){
+var onX=(Math.abs(sg[0]-b.x0)<0.8*u&&Math.abs(sg[2]-b.x0)<0.8*u)||
+(Math.abs(sg[0]-b.x1)<0.8*u&&Math.abs(sg[2]-b.x1)<0.8*u);
+var onY=(Math.abs(sg[1]-b.y0)<0.8*u&&Math.abs(sg[3]-b.y0)<0.8*u)||
+(Math.abs(sg[1]-b.y1)<0.8*u&&Math.abs(sg[3]-b.y1)<0.8*u);
+return onX||onY;});
+});
+}
+var buckets={},total=segs.length;
+segs.forEach(function(sg){var k=segAngleBucket(sg);buckets[k]=(buckets[k]||0)+1;});
+var hatch={};
+Object.keys(buckets).forEach(function(k){
+var a=parseInt(k,10);
+var orthogonal=Math.min(a,Math.abs(90-a),Math.abs(180-a))<=3;
+if(orthogonal)return;
+if(total>=40&&buckets[k]/total>0.10)hatch[k]=1;
+});
+if(Object.keys(hatch).length)
+segs=segs.filter(function(sg){return !hatch[segAngleBucket(sg)];});
+return segs;
+}
+/* A floor whose outer wall is interrupted by a door has no closed loop.
+Bridge only matching wall ends, never the sheet, and keep the loop that
+holds the most rooms. */
+function bridgedFloorRing(doc,label,r,u,denom){
+var segs=wallSegsIn(doc,r,u);
+if(segs.length<8)return null;
+var loops=bridgedContours(segs,u,12*u);
+if(!loops.length)return null;
+var k=denom*denom/1e6,best=null;
+loops.forEach(function(lp){
+var m2=polyArea(lp.pts)*k;
+if(m2<20||m2>6000)return;
+if(boundaryProblems(lp.pts,r,denom).length)return;
+var rooms=doc.texts.filter(function(t){
+return t.x>=r.x0&&t.x<=r.x1&&t.y>=r.y0&&t.y<=r.y1&&
+pointInPoly(t,lp.pts)&&isRoomText(t.text);}).length;
+if(!rooms&&!label.isArea)return;
+var score=rooms*100+Math.min(m2,500)*0.16;
+if(!best||score>best.score)best={score:score,pts:lp.pts};
+});
+if(!best)return null;
+return {pts:best.pts,source:'outer walls traced across openings'};
+}
+
 function boundaryProblems(pts,region,scaleDenom){
 var problems=[],denom=scaleDenom||100,u=100/denom;
 if(!pts||pts.length<4)return['boundary has fewer than 4 points'];
@@ -637,6 +715,12 @@ problems.push('plan size '+wM.toFixed(1)+'×'+hM.toFixed(1)+
 ' m is implausible at scale 1:'+denom);
 if(bb.w>0&&bb.h>0&&area/(bb.w*bb.h)<0.22)
 problems.push('boundary is a thin/spiked shape, not a floor outline');
+/* the sheet's plot frame is a perfect rectangle sitting on the edge of
+the label region; a building is not. Never export it as the floor. */
+if(region&&area/(Math.max(1,bb.w*bb.h))>0.965&&
+bb.x0<=region.x0+2*u&&bb.y0<=region.y0+2*u&&
+bb.x1>=region.x1-2*u&&bb.y1>=region.y1-2*u)
+problems.push('the outline is the sheet frame, not the building');
 var diag=Math.hypot(bb.w,bb.h),perim=0;
 for(i=0;i<pts.length;i++){
 var p=pts[i],q=pts[(i+1)%pts.length],L=dist(p,q);perim+=L;
@@ -3801,6 +3885,16 @@ var archArea=archCand?archCand.area:0;
 var areaCand=bestCandidate(area);
 var terraceOnly=false;
 if(!archCand){
+/* An area-calculation plan that can be translated onto this floor is a
+better answer than a bridged ring, so only bridge when there is none. */
+var areaPlanAvailable=!!(arch&&areaCand&&area&&!area.calcSchedule&&
+Math.abs(area.scaleDenom-denom)<0.001&&areaCand.area>=archArea*0.75);
+if(!areaPlanAvailable&&key!=='ROOF'){
+var bridgedRing=bridgedFloorRing(doc,label,r,u,denom);
+if(bridgedRing){pts=bridgedRing.pts;source=bridgedRing.source;}
+}
+}
+if(!pts&&!archCand){
 var encl=enclosedStructure(label,r,u,denom);
 if(encl){pts=encl.pts;terraceOnly=true;
 source='enclosed structure inside an open roof or terrace';}
