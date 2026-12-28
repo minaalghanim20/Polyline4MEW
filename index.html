@@ -629,13 +629,13 @@ return Math.round(a/3)*3%180;
 the dominant diagonal hatch family. Orthogonal wall linework is kept
 whatever the hatch does; a diagonal family that owns a big share of the
 region is drawing fill, not walls. */
-function wallSegsIn(doc,r,u){
-var segs=[],i,s;
+function wallSegsIn(doc,r,u,minLen){
+var segs=[],i,s,minL=(minLen||1.2)*u;
 for(i=0;i<doc.segs.length;i++){
 s=doc.segs[i];
 if(Math.max(s[0],s[2])<r.x0||Math.min(s[0],s[2])>r.x1||
 Math.max(s[1],s[3])<r.y0||Math.min(s[1],s[3])>r.y1)continue;
-if(Math.hypot(s[2]-s[0],s[3]-s[1])<1.2*u)continue;
+if(Math.hypot(s[2]-s[0],s[3]-s[1])<minL)continue;
 segs.push(s);
 }
 var frames=[];
@@ -670,6 +670,34 @@ if(Object.keys(hatch).length)
 segs=segs.filter(function(sg){return !hatch[segAngleBucket(sg)];});
 return segs;
 }
+function distToRing(p,pts){
+var m=1e9,i,a,b,dx,dy,L2,t,q,d;
+for(i=0;i<pts.length;i++){
+a=pts[i];b=pts[(i+1)%pts.length];
+dx=b.x-a.x;dy=b.y-a.y;L2=dx*dx+dy*dy;
+t=L2<1e-12?0:((p.x-a.x)*dx+(p.y-a.y)*dy)/L2;
+t=t<0?0:(t>1?1:t);
+q={x:a.x+t*dx,y:a.y+t*dy};
+d=Math.hypot(p.x-q.x,p.y-q.y);
+if(d<m)m=d;
+}
+return m;
+}
+/* How many wall segments run off this outline into the floor. The sheet's
+plot frame and a site boundary are clean rectangles with nothing attached,
+so they can never pass this; a real outer wall carries partitions. */
+function wallAttachments(segs,pts,u){
+var n=0,tol=1.5*u,i,s,d0,d1;
+for(i=0;i<segs.length;i++){
+s=segs[i];
+d0=distToRing({x:s[0],y:s[1]},pts);
+d1=distToRing({x:s[2],y:s[3]},pts);
+if(d0<tol&&d1<tol)continue;
+if(d0<tol&&d1>5*u&&pointInPoly({x:s[2],y:s[3]},pts)){n++;continue;}
+if(d1<tol&&d0>5*u&&pointInPoly({x:s[0],y:s[1]},pts)){n++;}
+}
+return n;
+}
 /* A floor whose outer wall is interrupted by a door has no closed loop.
 Bridge only matching wall ends, never the sheet, and keep the loop that
 holds the most rooms. */
@@ -682,9 +710,10 @@ if(Math.max(s[0],s[2])<r.x0||Math.min(s[0],s[2])>r.x1||
 Math.max(s[1],s[3])<r.y0||Math.min(s[1],s[3])>r.y1)continue;
 all.push(s);
 }
+var fine=wallSegsIn(doc,r,u,0.6);
 var tries=[{segs:wall,gap:12*u,why:'walls, 1.2 m'},
 {segs:wall,gap:20*u,why:'walls, 2.0 m'},
-{segs:all,gap:12*u,why:'all linework, 1.2 m'}];
+{segs:fine,gap:20*u,why:'walls incl. short segments, 2.0 m'}];
 var notes=[];
 for(var t=0;t<tries.length;t++){
 var segs=tries[t].segs;
@@ -701,6 +730,7 @@ var rooms=doc.texts.filter(function(tx){
 return tx.x>=r.x0&&tx.x<=r.x1&&tx.y>=r.y0&&tx.y<=r.y1&&
 pointInPoly(tx,lp.pts)&&isRoomText(tx.text);}).length;
 if(!rooms&&!label.isArea){rejected=rejected||'no room labels inside';return;}
+if(wallAttachments(segs,lp.pts,u)<2){rejected=rejected||'no walls meet the outline';return;}
 var score=rooms*100+Math.min(m2,500)*0.16;
 if(!best||score>best.score)best={score:score,pts:lp.pts};
 });
@@ -4753,7 +4783,7 @@ c.f.source+='; repeated unlabelled lift verified against the calculation deducti
 missingKeys.forEach(function(key){
 /* no outline was accepted for this floor; try its walls joined across
 openings once, and keep the honest placeholder if that fails too */
-var lastTry=null;
+var lastTry=null,wallTraceWhy=null;
 if(key!=='ROOF')labels.forEach(function(l){
 if(lastTry||l.key!==key)return;
 var lr=regionFor(l),ld=l.scaleDenom||scaleDenom,lu=100/ld;
