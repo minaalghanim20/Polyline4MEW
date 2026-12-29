@@ -6427,6 +6427,25 @@ var buf=await file.arrayBuffer();
 var doc=await parseDWF(buf);
 if(upload!==state.upload)return;
 var det=detectAllFloors(doc);
+(function(){
+function hasFloor(d){return (d.floors||[]).some(function(f){return f.pts&&f.pts.length>=3;});}
+if(hasFloor(det))return;
+var base=doc.segs?doc.segs.slice():[],extra=[];
+(doc.polys||[]).forEach(function(p){
+if(!p.pts||p.pts.length<3)return;
+var mnx=1e18,mxx=-1e18,mny=1e18,mxy=-1e18;
+p.pts.forEach(function(q){if(q.x<mnx)mnx=q.x;if(q.x>mxx)mxx=q.x;if(q.y<mny)mny=q.y;if(q.y>mxy)mxy=q.y;});
+var w=mxx-mnx,h=mxy-mny,mn=Math.min(w,h),mx=Math.max(w,h);
+if(!(mn<4&&mx>3&&mx<400))return;
+for(var i=0;i<p.pts.length;i++){var a1=p.pts[i],b1=p.pts[(i+1)%p.pts.length];
+if(Math.abs(a1.x-b1.x)+Math.abs(a1.y-b1.y)>0.01)extra.push([a1.x,a1.y,b1.x,b1.y]);}
+});
+if(!extra.length)return;
+doc.segs=base.concat(extra);
+var det2=detectAllFloors(doc);
+if(hasFloor(det2)){det=det2;doc.warnings=(doc.warnings||[]).concat(['Read with filled wall bands as walls (drawing variant).']);}
+else doc.segs=base;
+})();
 state.doc=doc;state.floors=det.floors;state.layouts=det.layouts||[];renderLayouts();
 state.scale=det.scaleDenom;$('scaleInput').value=det.scaleFound?Number(det.scaleDenom.toFixed(3)):'';
 renderFloors();
