@@ -6218,7 +6218,21 @@ return{newData:newData,results:results,checks:checks,
 mainUntouched:true,removed:removedIds.length};
 }
 async function buildDWF(doc,floors,scaleDenom){
-var placements=assertExportable(doc,floors,scaleDenom);
+/* A floor that cannot be read must never block the export. The engineer
+gets every outline the page could read, and finishes the rest by hand. */
+var placements=[],skipped=[];
+try{placements=assertExportable(doc,floors,scaleDenom);}
+catch(e){
+placements=[];
+for(var fi=0;fi<floors.length;fi++){
+var saved=floors.map(function(x){return x.include;});
+floors.forEach(function(x,ix){x.include=(ix===fi)&&saved[ix];});
+try{placements=placements.concat(assertExportable(doc,[floors[fi]],scaleDenom));}
+catch(e2){if(saved[fi])skipped.push(floors[fi].name||('floor '+(fi+1)));}
+floors.forEach(function(x,ix){x.include=saved[ix];});
+}
+if(!placements.length)throw new Error('No floor boundary could be read in this file.');
+}
 var sheets=(doc.sheets&&doc.sheets.length)?doc.sheets:[doc];
 var shared={entries:doc.entries,manifestEntry:doc.manifestEntry};
 var allNewData={},allResults=[],allChecks=[],removed=0;
