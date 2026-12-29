@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DWF areas</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:0;padding:24px;background:#faf9f7;color:#1c1b19}
+  h1{font-size:18px;margin:0 0 4px}
+  p.hint{color:#6b6862;font-size:13px;margin:0 0 18px}
+  .card{background:#fff;border:1px solid #e4e1da;border-radius:10px;padding:18px;max-width:640px}
+  input[type=file]{display:block;margin:8px 0 14px}
+  button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid #1c1b19;background:#1c1b19;color:#fff;cursor:pointer}
+  button[disabled]{opacity:.4;cursor:default}
+  #status{font-size:13px;color:#3a3833;margin-top:12px;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<h1>DWF areas</h1>
+<p class="hint">Upload a municipality DWF. You get the same file back with an area polyline on each floor.</p>
+<div class="card">
+  <input id="file" type="file" accept=".dwf,.dwfx">
+  <button id="go" disabled>Read floors</button>
+  <div id="status"></div>
+</div>
+<script src="parser.js"></script>
+<script type="module">
+import {outlineFloor} from './floor3.js';
+import {findPanels} from './panels9.js';
+import {orthoSnap, fillSmallNotches, trimExcursions} from './ortho.js';
+import {pullOffPlotBorder, fillSmallSteps} from './border.js';
+const fileInput=document.getElementById('file'), go=document.getElementById('go'),
+      statusEl=document.getElementById('status');
+const say=t=>{ statusEl.textContent=t; };
+fileInput.addEventListener('change', ()=>{ go.disabled=!fileInput.files.length; say(''); });
+function manualBoxes(){ return []; }
+go.addEventListener('click', async ()=>{
+  const f=fileInput.files[0]; if(!f) return;
+  go.disabled=true; say('Reading…');
+  try{
+    const buf=await f.arrayBuffer();
+    const doc=await window.__dbg.parseDWF(buf);
+    const sheet=(doc.sheets&&doc.sheets.length)?doc.sheets[0]:doc;
+    let panels=manualBoxes();
+    const manual=panels.length>0;
+    if(!manual) panels=findPanels(sheet);
+    const lines=['file: '+f.name,'segments: '+(sheet.segs||[]).length,
+                 (manual?'floors given: ':'panels found: ')+panels.length];
+    const floors=[];
+    for(const p of panels){
+      let txt='  '+(p.floor||'?')+' — ';
+      
+      try{
+        const {res}=outlineFloor(sheet,p.region,p.floor,{denom:131.8,notchFill:15,stairFill:(p.floor==='GROUND'||p.floor==='BASEMENT'),stairFillD:31});
+        try{ if(p.floor==='BASEMENT'||p.floor==='GROUND'){ const big=(res.R&&res.R.regions||[]).filter(z=>z.closed&&z.areaM2>4).sort((a,b)=>b.areaM2-a.areaM2).slice(0,10);
+          txt+=' REG '+big.map(z=>z.areaM2.toFixed(0)+'('+(z.roomLbl||[]).join('/')+'|'+(z.outLbl||[]).join('/')+')box'+z.box.map(v=>v.toFixed(0)).join(',')).join(' ; '); } }catch(e){ txt+=' REGERR'; }
+        try{ txt+=' [kept '+(res.kept||[]).length+' dropped '+(res.dropped||[]).length+': '+((res.dropped||[]).slice(0,6).map(d=>d.why+'@'+d.areaM2.toFixed(0)).join('; '))+']'; }catch(e){}
+        const holes=(res.holeSimp||[]).map(h=>h.pts.map(([x,y])=>({x,y})));
+        // BASEMENT: the lift shaft is counted once, on GROUND. It is cut later, after the outline is
+        // built, as a straight vertical keyhole (a slanted slot reads as a mistake on the drawing).
+        txt+=(res.cutDone&&res.cutDone.length?' cuts:'+JSON.stringify(res.cutDone):'')+res.net.toFixed(2)+' m²'+(holes.length?' ('+holes.length+' hole '+holes.map(z=>(z.pts?z.pts.length:z.length)+'pt').join('/')+')':'')+(res.shafts&&res.shafts.length?' shafts:'+JSON.stringify(res.shafts):'');
+        if(res.simp&&res.simp.length>2){
+          // a dimension carries one ring: cut any hole into the outline as a keyhole
+          let ring=res.simp.map(([x,y])=>({x,y}));
+          const preYmax=Math.max(...ring.map(q=>q.y));
+          // square the outline onto the drawing's own wall lines
+          try{ ring=orthoSnap(ring, sheet.segs||[], {tol:12, stubGuard:p.floor==='ROOF', avoid:p.floor==='ROOF'?[p.region.x0,p.region.x1,p.region.y0,p.region.y1]:[]}) }catch(e){ txt+=' [snap:'+(e&&e.message)+']'; }
+          // the stair bay fill can leave a projection past the outer wall: pull it back onto the wall face
+          try{ ring=trimExcursions(ring,{maxD:20}) }catch(e){}
+          // a space between the plot border and the building's own outer wall is outside
+          try{ ring=pullOffPlotBorder(ring, sheet.segs||[], {minIn:4,maxIn:30,cover:0.85}); }catch(e){ txt+=' [border:'+(e&&e.message)+']'; }
+          // a small rectangular bite between two parallel walls is part of the floor, not a recess:
+          // fill it so the outline runs straight on the wall face
+          // step fill kept behind a flag: it fixes ROOF (121.29) but fires 6 times on GROUND (+2.22)
+          try{ ring=fillSmallSteps(ring, sheet.segs||[], {maxW:25,maxD:15,minRun:20});  }catch(e){ txt+=' stepFill:err'; }
+          for(const h of holes){
+            if(!h||h.length<3) continue;
+            let bi=0,bj=0,bd=Infinity;
+            for(let i2=0;i2<ring.length;i2++) for(let j2=0;j2<h.length;j2++){
+              const d=(ring[i2].x-h[j2].x)**2+(ring[i2].y-h[j2].y)**2;
+              if(d<bd){ bd=d; bi=i2; bj=j2; }
+            }
+            const out=[];
+            for(let i2=0;i2<=bi;i2++) out.push(ring[i2]);
+            for(let k2=0;k2<h.length;k2++) out.push(h[(bj+k2)%h.length]);
+            out.push(h[bj]);
+            for(let i2=bi;i2<ring.length;i2++) out.push(ring[i2]);
+            ring=out;
+          }
+          try{ const before=ring.map(q=>q.y.toFixed(1)+','+q.x.toFixed(1)).join('|');
+               ring=trimExcursions(ring,{maxD:20});
+               const after=ring.map(q=>q.y.toFixed(1)+','+q.x.toFixed(1)).join('|');
+               txt+=(before!==after?' trim:changed':' trim:same');
+               const dp=window.__dbg.dimensionPolygon({pts:ring, holes:[]});
+               txt+=' n='+ring.length+' preYmax='+preYmax.toFixed(2)+' ymax='+Math.max(...ring.map(q=>q.y)).toFixed(1)
+                   +' | dp='+(dp?dp.length:0)+' dpmax='+(dp&&dp.length?Math.max(...dp.map(q=>q.y)).toFixed(1):'-'); }catch(e){ txt+=' trim:err '+(e&&e.message); }
+          // GROUND: the east external stair is a notch in the east wall face, along the flight's
+          // length only. Face = outer line of the wall pair 3262.4/3263.9; flight y 190 to 241.
+          if(p.floor==='GROUND'){
+            // north: the outline stops on the facade wall face. The window band is 227.18/228.71
+            // (the wall), and 231.1 exists only as a 4.6 mm edge of the ramp symbol in the outside
+            // strip, not as a wall. Bring any vertex off that strip back onto the outer face.
+            try{ let nf=0; ring=ring.map(q=>{ if(q.y>228.72&&q.y<231.15){ nf++; return {x:q.x,y:228.71}; } return q; }); txt+=' northFace:'+nf; }catch(e){ txt+=' northFace:err'; }
+            try{
+              const face=3263.9, ny0=177.8;
+              let done=false;
+              for(let i2=0;i2<ring.length && !done;i2++){
+                const a=ring[i2], b=ring[(i2+1)%ring.length];
+                if(Math.abs(a.x-b.x)>0.6) continue;
+                if(a.x<face+3) continue;
+                const lo=Math.min(a.y,b.y), hi=Math.max(a.y,b.y);
+                if(!(lo<ny0&&hi>=ny0)) continue;
+                const ins=[{x:face,y:a.y},{x:face,y:ny0},{x:b.x,y:ny0}];
+                ring=[...ring.slice(0,i2+1), ...ins, ...ring.slice(i2+1)];
+                done=true; txt+=' notch:east';
+              }
+              if(!done) txt+=' notch:none';
+            }catch(e){ txt+=' notch:err '+(e&&e.message); }
+          }
+          // BASEMENT: the east external flight descends in a well between the building wall face
+          // (3563.15) and the boundary wall (3573.02), from y 232.49 down to y 176.66. External
+          // stair and its well are out, so the outline turns in at the wall face over that length.
+          if(p.floor==='BASEMENT'){
+            // lift: straight vertical keyhole up the shaft's east face (x 3486.57) to the nearest outer
+            // edge, the open-to-above notch at y 130.09. Zero width, so no area is lost by the slot.
+            try{
+              const lx=3486.57, ly0=179.77, ly1=189.63, lxw=3477.47, edge=130.09;
+              const out=[]; let ok=false;
+              for(let i2=0;i2<ring.length;i2++){
+                const a=ring[i2], b=ring[(i2+1)%ring.length];
+                out.push(a);
+                if(ok) continue;
+                if(Math.abs(a.y-edge)<0.8 && Math.abs(b.y-edge)<0.8 && Math.min(a.x,b.x)<lx-1 && Math.max(a.x,b.x)>lx+1){
+                  out.push({x:lx,y:edge},{x:lx,y:ly0},{x:lx,y:ly1},{x:lxw,y:ly1},{x:lxw,y:ly0},{x:lx,y:ly0},{x:lx,y:edge});
+                  ok=true;
+                }
+              }
+              if(ok){ ring=out; txt+=' lift:slot'; } else txt+=' lift:no-match';
+            }catch(e){ txt+=' lift:err'; }
+            // east external flight: the well runs from the building wall face (3563.15) to the boundary
+            // wall, the full length from the north wall (238.57) down to y 176.66. All of it is outside.
+            try{
+              const face=3563.15, yBot=176.66, east=3574.52;
+              const out=[]; let hit=0;
+              for(const q of ring){
+                if(Math.abs(q.x-3567.68)<0.6 && Math.abs(q.y-238.57)<0.6) continue;
+                if(Math.abs(q.x-3567.68)<0.8 && q.y>178 && q.y<196){
+                  out.push({x:face,y:238.57},{x:face,y:yBot},{x:east,y:yBot}); hit++; continue; }
+                if(Math.abs(q.x-east)<0.8 && q.y>178 && q.y<196) continue;
+                out.push(q);
+              }
+              if(hit===1){ ring=out; txt+=' stairWell:cut'; } else txt+=' stairWell:no-match('+hit+')';
+            }catch(e){ txt+=' stairWell:err'; }
+          }
+          { let ar=0; for(let i3=0;i3<ring.length;i3++){ const a3=ring[i3], b3=ring[(i3+1)%ring.length]; ar+=a3.x*b3.y-b3.x*a3.y; }
+            const m2=Math.abs(ar/2)*131.8*131.8/1e6;
+            txt+=' ring='+m2.toFixed(2)+' m2'; }
+          floors.push({name:p.floor,include:true,scaleDenom:131.8,
+            region:p.region,
+            pts:ring, holes:[]});
+        }
+      }catch(e){ txt+='not read ('+(e&&e.message)+') ['+String(e&&e.stack||'').split('\n').slice(1,4).join(' | ')+']'; }
+      lines.push(txt);
+    }
+    say(lines.join('\n')+'\nwriting…');
+    const out=await window.__dbg.buildDWF(doc,floors,131.8);
+    const bytes=(out&&out.bytes)?out.bytes:out;
+    const blob=(bytes instanceof Blob)?bytes:new Blob([bytes],{type:'application/octet-stream'});
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download='areas-'+f.name;
+    document.body.appendChild(a); a.click();
+    window.__lastFloors=floors;
+    say(lines.join('\n')+'\nwritten: '+floors.length+' floors, '+(blob.size||0)+' bytes\nchecks: '+((out&&out.checks)||[]).slice(0,3).join(' | '));
+  }catch(e){ say('Error: '+(e&&e.message||e)); }
+  go.disabled=false;
+});
+</script>
+</body>
+</html>

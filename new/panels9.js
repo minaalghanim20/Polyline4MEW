@@ -1,0 +1,273 @@
+const FLOORS=[[/BASEMENT/i,'BASEMENT'],[/GROUND|G\.FLOOR/i,'GROUND'],[/FIRST|1st|FIrst/i,'FIRST'],
+              [/SECOND|2nd/i,'SECOND'],[/ROOF/i,'ROOF']];
+const ROOM=/BED|BATH|SITTING|DEWANIYA|KITCHEN|MAID|LAUNDRY|STORE|MECH|MUGALLAT|WASH|DRIVER|PANTRY|RECEPTION|DINING|OPEN TO SKY|GARDEN|YARD/i;
+export function floorOf(s){
+  if(!/PLAN|AREA/i.test(s)) return null;
+  if(/SITE|SIET|LOCATION|FENCE|KEY|FLOOR\s*12|TOTAL/i.test(s)) return null;
+  for(const [re,n] of FLOORS) if(re.test(s)) return n;
+  return null;
+}
+export function legacyPanels(doc,opts={}){
+  const segs=doc.segs||[];
+  const gap=opts.gap||80, minSegs=opts.minSegs||600;
+  const labels=(doc.texts||[]).filter(t=>t&&isFinite(t.x)&&isFinite(t.y)&&ROOM.test(String(t.text)));
+  const ys0=labels.map(t=>t.y).sort((a,b)=>a-b);
+  const medY=ys0.length?ys0[Math.floor(ys0.length/2)]:0;
+  const rowLabels=labels.filter(t=>Math.abs(t.y-medY)<70);
+  const rows=[{y:medY,items:rowLabels}];
+  const spans=new Map();
+  for(const s of segs){
+    if(Math.abs(s[1]-s[3])>1.0) continue;
+    const len=Math.abs(s[0]-s[2]);
+    if(len<140||len>340) continue;
+    const k=Math.round(Math.min(s[0],s[2])/3)*3+'|'+Math.round(Math.max(s[0],s[2])/3)*3;
+    if(!spans.has(k)) spans.set(k,{x0:Math.min(s[0],s[2]),x1:Math.max(s[0],s[2]),ys:[]});
+    spans.get(k).ys.push(s[1]);
+  }
+  const spanList=[...spans.values()];
+  const width=189.7;
+  const titles=(doc.texts||[]).filter(t=>t&&isFinite(t.x)&&isFinite(t.y)&&floorOf(String(t.text)));
+  const out=[];
+  for(const r of rows){
+    if(r.items.length<3) continue;
+    r.y=r.items.reduce((a,t)=>a+t.y,0)/r.items.length;
+    r.items.sort((a,b)=>a.x-b.x);
+    const clusters=[]; let cur=[];
+    for(const t of r.items){
+      const prev=cur.length?cur[cur.length-1].x:null;
+      if(cur.length&&prev!==null&&t.x-prev>gap){ clusters.push(cur); cur=[]; }
+      cur.push(t);
+    }
+    if(cur.length) clusters.push(cur);
+    for(const c of clusters){
+      if(c.length<2) continue;
+      if(new Set(c.map(t=>String(t.text).trim().toUpperCase())).size<3) continue;
+      const cx0=c[0].x, cx1=c[c.length-1].x, cc=(cx0+cx1)/2;
+      const cands2=spanList.filter(s=>cc>=s.x0-20&&cc<=s.x1+20&&s.x1-s.x0>=120&&s.x1-s.x0<=260)
+        .sort((a,b)=>(a.x1-a.x0)-(b.x1-b.x0));
+      const match=cands2[0];
+      let x0, x1;
+      if(match&&match.x1-match.x0>=120){ x0=match.x0; x1=match.x1; }
+      else { const need=Math.max(width,(cx1-cx0)+40); x0=cc-need/2; x1=cc+need/2; }
+      let y0, y1;
+      const cy=c.reduce((a,t)=>a+t.y,0)/c.length;
+      const allYs=[]; for(const sp of spanList) for(const v of sp.ys) allYs.push(v);
+      const near=allYs.filter(v=>Math.abs(v-cy)<80);
+      const own=match?match.ys.filter(v=>Math.abs(v-cy)<70):[];
+      let complete=false;
+      if(own.length>=2){ y0=Math.min(...own)-2; y1=Math.max(...own)+2; complete=true; }
+      else { const ys=c.map(t=>t.y); y0=Math.min(...ys)-55; y1=Math.max(...ys)+55; }
+      const inside=segs.filter(s=>{ const mx=(s[0]+s[2])/2, my=(s[1]+s[3])/2;
+        return mx>=x0&&mx<=x1&&my>=y0&&my<=y1; });
+      if(inside.length<minSegs) { if(typeof process!=="undefined"&&process.env&&process.env.PDBG) console.log('skip low segs',cx0.toFixed(0),cx1.toFixed(0),inside.length); continue; }
+      let best=null,bs=-1;
+      for(const t of titles){ if(t.x<x0||t.x>x1||t.y<y0-45||t.y>y1+45) continue;
+        const s=String(t.text), sc=(/PLAN/i.test(s)?2:0)+(/AREA/i.test(s)?0:1);
+        if(sc>bs){ bs=sc; best=t; } }
+      if(!match) continue;
+      out.push({complete, floor:best?floorOf(String(best.text)):null, title:best?String(best.text).slice(0,26):'',
+                region:{x0,x1,y0,y1}, segs:inside.length});
+    }
+  }
+  const best=new Map();
+  for(const p of out){
+    const k=Math.round(p.region.x0/6)+'|'+Math.round(p.region.x1/6);
+    const cur=best.get(k);
+    if(!cur||p.segs>cur.segs) best.set(k,p);
+  }
+  out.length=0; out.push(...best.values());
+  out.sort((a,b)=>a.region.x0-b.region.x0);
+  { const pairs=[];
+    for(const sp of spanList){
+      if(sp.ys.length<2) continue;
+      const lo=Math.min(...sp.ys), hi=Math.max(...sp.ys), h=hi-lo;
+      if(h>105&&h<140) pairs.push([lo,hi,h]);
+    }
+    if(pairs.length){
+      pairs.sort((a,b)=>a[2]-b[2]);
+      const row=pairs[Math.floor(pairs.length/2)];
+      for(const p of out){ p.region.y0=row[0]-2; p.region.y1=row[1]+2; }
+    } }
+  { const good=out.filter(p=>p.complete);
+    for(const p of out){ if(p.complete||!good.length) continue;
+      let best=null,bd=1e9;
+      for(const g2 of good){ const d=Math.abs((g2.region.x0+g2.region.x1)/2-(p.region.x0+p.region.x1)/2); if(d<bd){bd=d;best=g2;} }
+      if(best){ p.region.y0=best.region.y0; p.region.y1=best.region.y1; }
+    } }
+  if(out.length>2){
+    out.sort((a,b)=>a.region.x0-b.region.x0);
+    const gaps=[]; for(let i=1;i<out.length;i++) gaps.push(out[i].region.x0-out[i-1].region.x0);
+    const g=gaps.slice().sort((a,b)=>a-b)[Math.floor(gaps.length/2)]||0;
+    const keep=out.filter((p,i)=>{
+      const left=i>0?p.region.x0-out[i-1].region.x1:Infinity;
+      const right=i<out.length-1?out[i+1].region.x0-p.region.x1:Infinity;
+      return Math.min(left,right)<=g*2.5;
+    });
+    if(keep.length>=3){ out.length=0; out.push(...keep); }
+  }
+  let named=out.filter(p=>p.floor);
+  if(!named.length){
+    const byFloor=new Map();
+    for(const t of titles.slice().sort((a,b)=>a.x-b.x)){
+      const f=floorOf(String(t.text));
+      if(f&&!byFloor.has(f)) byFloor.set(f,{f,x:t.x});
+    }
+    const order=[...byFloor.values()].sort((a,b)=>a.x-b.x);
+    const plans=out.slice().sort((a,b)=>a.region.x0-b.region.x0);
+    if(order.length>=3&&plans.length>=order.length){
+      for(let i=0;i<order.length;i++){ plans[i].floor=order[i].f; plans[i].title='(column order) '+order[i].f; }
+      named=out.filter(p=>p.floor);
+    }
+  }
+  if(named.length>=2){
+    for(const u of out.filter(p=>!p.floor)){
+      let best=null,bd=1e9;
+      for(const n of named){ const d=Math.abs((n.region.x0+n.region.x1)/2-(u.region.x0+u.region.x1)/2); if(d<bd){bd=d;best=n;} }
+      if(best&&bd<400){ u.floor=best.floor; u.title='(order) '+best.title; }
+    }
+  }
+  for(const p of out) if(!p.floor) p.floor='?';
+  return out;
+}
+
+function cleanTitle(t){ return String((t&&t.text)||'').replace(/\\\\?A\d;/g,'').replace(/%[^;]*;/g,''); }
+
+/* Panels from the drawing's own floor titles.
+   Room names in a municipality plan are drawn as strokes, not text, so there is nothing to cluster there.
+   The floor titles are real text, one under each plan: take the FLOOR PLAN titles (never FLOOR AREA PLAN),
+   find the row of plans as the densest band of segments, then grow each title sideways until the white
+   gap that separates one plan from the next. */
+export function findPanelsByTitle(doc,opts={}){
+  const segs=doc.segs||[];
+  if(!segs.length) return [];
+  const named=(doc.texts||[])
+    .filter(t=>t&&isFinite(t.x)&&isFinite(t.y))
+    .map(t=>({x:+t.x,y:+t.y,s:cleanTitle(t)}))
+    .filter(t=>/FLOOR\s+PLAN/i.test(t.s) && !/AREA/i.test(t.s) && !/FENCE|SITE|LOCATION|KEY/i.test(t.s))
+    .map(t=>({x:t.x,y:t.y,s:t.s,floor:floorOf(t.s)}))
+    .filter(t=>t.floor);
+  if(named.length<2) return [];
+
+  const hist=new Map();
+  for(const s of segs){ const k=Math.round(((s[1]+s[3])/2)/10)*10; hist.set(k,(hist.get(k)||0)+1); }
+  let bandY=0,peak=-1;
+  for(const [k,v] of hist) if(v>peak){ peak=v; bandY=k; }
+  const th=Math.max(30,peak*0.25);
+  let y0=bandY,y1=bandY;
+  for(let k=bandY+10;k<=bandY+1200;k+=10){ const v=hist.get(k)||0; if(v>=th) y1=k; else if(k-y1>40) break; }
+  for(let k=bandY-10;k>=bandY-1200;k-=10){ const v=hist.get(k)||0; if(v>=th) y0=k; else if(y0-k>40) break; }
+  y0-=6; y1+=6;
+
+  const bandLo=y0, bandHi=y1;
+  const row=segs.filter(s=>{ const my=(s[1]+s[3])/2; return my>=y0&&my<=y1; });
+  if(!row.length) return [];
+  let xmin=Infinity,xmax=-Infinity;
+  for(const s of row){ const a=Math.min(s[0],s[2]), b=Math.max(s[0],s[2]); if(a<xmin)xmin=a; if(b>xmax)xmax=b; }
+  const W=Math.ceil(xmax-xmin)+2;
+  const occ=new Uint8Array(W+1);
+  for(const s of row){
+    const a=Math.max(0,Math.round(Math.min(s[0],s[2])-xmin)), b=Math.min(W,Math.round(Math.max(s[0],s[2])-xmin));
+    for(let i=a;i<=b;i++) occ[i]=1;
+  }
+  const GAP=Math.max(6,opts.gapMm||10);
+  const at=i=>i>=0&&i<=W&&occ[i]===1;
+  const out=[];
+  for(const t of named.slice().sort((a,b)=>a.x-b.x)){
+    const seed=Math.round(t.x-xmin);
+    if(seed<0||seed>W) continue;
+    let l=seed,run=0;
+    for(let i=seed;i>=0;i--){ if(at(i)){ run=0; l=i; } else { run++; if(run>=GAP) break; } }
+    let r=seed; run=0;
+    for(let i=seed;i<=W;i++){ if(at(i)){ run=0; r=i; } else { run++; if(run>=GAP) break; } }
+    if(r<=l) continue;
+    out.push({floor:t.floor,title:t.s.slice(0,40),complete:true,segs:0,
+              region:{x0:xmin+l-3,x1:xmin+r+3,y0,y1}});
+  }
+  out.sort((a,b)=>a.region.x0-b.region.x0);
+  for(let i=1;i<out.length;i++){
+    const L=out[i-1].region,R=out[i].region;
+    if(R.x0<L.x1){ const mid=(R.x0+L.x1)/2; L.x1=mid; R.x0=mid; }
+  }
+  // vertical extent per panel: the plan's own plot border. The border's side walls are the long vertical
+  // lines of the panel, so their top and bottom are the plan's extent. A sheet or plot frame line that
+  // crosses the panel edge to edge is horizontal and short-lived vertically, so it cannot stretch this.
+  for(const p of out){
+    let ylo=Infinity,yhi=-Infinity,n=0,xlo=Infinity,xhi=-Infinity;
+    for(const s of segs){
+      if(Math.abs(s[2]-s[0])>0.6) continue;
+      const mx=(s[0]+s[2])/2;
+      if(mx<p.region.x0||mx>p.region.x1) continue;
+      const a=s[1], b=s[3];
+      if(Math.abs(b-a)<40) continue;
+      if(Math.min(a,b)<ylo) ylo=Math.min(a,b);
+      if(Math.max(a,b)>yhi) yhi=Math.max(a,b);
+      if(mx<xlo) xlo=mx;
+      if(mx>xhi) xhi=mx;
+      n++;
+    }
+    // land just inside the plot border: a region that starts even 1 mm outside it makes the border an
+    // interior line and the fill runs round the whole plot instead of the building
+    // land exactly on the plot border, the same place the hand box sat: a region even 0.2 mm inside it
+    // hides the border from the fill, and the outline then stops at the next line in
+    if(n>=2&&yhi>ylo){ p.region.y0=ylo; p.region.y1=yhi; }
+
+    p.segs=n;
+  }
+  // plans that sit in one row share the row's vertical extent: use the median, so a stray dimension tick
+  // or label stroke inside one panel cannot stretch that panel past the others
+  if(out.length>=3){
+    const med=a=>{ const v=a.slice().sort((x,y)=>x-y); return v[Math.floor(v.length/2)]; };
+    const my0=med(out.map(p=>p.region.y0)), my1=med(out.map(p=>p.region.y1));
+    for(const p of out){ p.region.y0=my0; p.region.y1=my1; }
+  }
+  // Sideways the region has one job: keep the neighbouring plans out of this one. So tile the row - split
+  // between two panels at the middle of the empty gap between their drawing, and give the outer panels the
+  // same margin - instead of trimming each panel to a border that may cut its own floor.
+  if(out.length>=2){
+    const gaps=[];
+    for(let i=1;i<out.length;i++){ const g=out[i].region.x0-out[i-1].region.x1; if(g>0) gaps.push(g); }
+    const half=gaps.length?gaps.slice().sort((a,b)=>a-b)[Math.floor(gaps.length/2)]/2:10;
+    for(let i=0;i<out.length;i++){
+      if(i>0){ const b=(out[i-1].region.x1+out[i].region.x0)/2; out[i-1].region.x1=b; out[i].region.x0=b; }
+      else out[i].region.x0-=half;
+      if(i===out.length-1) out[i].region.x1+=half;
+    }
+  }
+  // A region edge that lands exactly on a drawn line changes the fill: the edge cuts the line and the
+  // outline stops somewhere else. So move every edge into empty space, within a few mm, where it cannot
+  // touch the drawing at all. Same drawing in, same ring out, wherever the edge starts.
+  {
+    const TOL=1.2, MAXSHIFT=4;
+    const vx=[], hy=[];
+    for(const s of segs){
+      if(Math.abs(s[2]-s[0])<=0.6) vx.push(s[0]); else if(Math.abs(s[3]-s[1])<=0.6) hy.push(s[1]);
+    }
+    vx.sort((a,b)=>a-b); hy.sort((a,b)=>a-b);
+    const clearOf=(list,v)=>{
+      let lo=0,hi=list.length;
+      while(lo<hi){ const m=(lo+hi)>>1; if(list[m]<v-TOL) lo=m+1; else hi=m; }
+      for(let i=lo;i<list.length&&list[i]<=v+TOL;i++) return false;
+      return true;
+    };
+    const nudge=(list,v,dir)=>{
+      if(clearOf(list,v)) return v;
+      for(let d=0.2;d<=MAXSHIFT;d+=0.2){
+        if(clearOf(list,v+dir*d)) return v+dir*d;
+        if(clearOf(list,v-dir*d)) return v-dir*d;
+      }
+      return v;
+    };
+    for(const p of out){
+      p.region.x0=nudge(vx,p.region.x0,-1);
+      p.region.x1=nudge(vx,p.region.x1,1);
+      p.region.y0=nudge(hy,p.region.y0,-1);
+      p.region.y1=nudge(hy,p.region.y1,1);
+    }
+  }
+  return out;
+}
+
+export function findPanels(doc,opts={}){
+  try{ const p=findPanelsByTitle(doc,opts); if(p&&p.length>=3) return p; }catch(e){}
+  return legacyPanels(doc,opts);
+}
