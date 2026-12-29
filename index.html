@@ -6413,8 +6413,9 @@ if(!f.scaleFound||(f.check&&f.check.length)||a.net===null)complete=false;
 else total+=a.net;
 });
 $('totalLine').textContent=n&&complete?'Total Area = '+fmt(total)+' m²':'';
-$('dlDwf').disabled=!state.doc||!state.number||enteredNumber()!==state.number||!n||state.saving||state.floors.some(function(f){
-return f.include&&((f.check&&f.check.length)||floorAreas(f,state.scale).net===null);});
+/* A floor that cannot be read must not lock the download. The export keeps
+every floor it can read and leaves the rest without a polyline. */
+$('dlDwf').disabled=!state.doc||!state.number||enteredNumber()!==state.number||!n||state.saving;
 }
 async function loadFile(file){
 var number=enteredNumber();
