@@ -4960,13 +4960,14 @@ if(!(r.f.check||(r.f.check=[])).includes(warning))r.f.check.push(warning);
 });
 }
 function floorPlacements(floor){
-var out=[{floor:floor,kind:floor.areaOnly?'area':'arch',suffix:floor.key,
+var KEY=floor.key||floor.name||'FLOOR';
+var out=[{floor:floor,kind:floor.areaOnly?'area':'arch',suffix:KEY,
 sheetIndex:floor.sheetIndex||0,
 name:floor.name+(floor.areaOnly?' — Area Plan':''),pts:floor.pts,lift:floor.lift,
 holes:floor.holes,region:floor.region}];
 if(floor.areaPlan&&!floor.areaOnly){
 var dx=floor.areaPlan.dx,dy=floor.areaPlan.dy;
-out.push({floor:floor,kind:'area',suffix:floor.key+'_AREA',
+out.push({floor:floor,kind:'area',suffix:KEY+'_AREA',
 sheetIndex:floor.sheetIndex||0,
 name:floor.name+' — Area Plan',
 pts:floor.pts.map(function(p){return{x:p.x+dx,y:p.y+dy};}),
@@ -4977,7 +4978,7 @@ region:floor.areaPlan.region});
 /* area-calculation plan on its own sheet: same boundary, mapped into
 that sheet's paper coordinates (its own origin and scale) */
 if(floor.areaSheetPlan&&!floor.areaOnly){
-out.push({floor:floor,kind:'area',suffix:floor.key+'_AREA',
+out.push({floor:floor,kind:'area',suffix:KEY+'_AREA',
 sheetIndex:floor.areaSheetPlan.sheetIndex,
 scaleDenom:floor.areaSheetPlan.scaleDenom,
 name:floor.name+' — Area Plan',

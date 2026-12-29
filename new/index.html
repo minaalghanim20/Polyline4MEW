@@ -5,23 +5,63 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DWF areas</title>
 <style>
-  body{font-family:system-ui,sans-serif;margin:0;padding:24px;background:#faf9f7;color:#1c1b19}
-  h1{font-size:18px;margin:0 0 4px}
-  p.hint{color:#6b6862;font-size:13px;margin:0 0 18px}
-  .card{background:#fff;border:1px solid #e4e1da;border-radius:10px;padding:18px;max-width:640px}
-  input[type=file]{display:block;margin:8px 0 14px}
-  button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid #1c1b19;background:#1c1b19;color:#fff;cursor:pointer}
-  button[disabled]{opacity:.4;cursor:default}
-  #status{font-size:13px;color:#3a3833;margin-top:12px;white-space:pre-wrap}
+:root{--bg:#eef1f5;--panel:#ffffff;--ink:#16222e;--muted:#5b6b7a;--line:#d5dde5;--navy:#123a5c;--accent:#e8a400;--chip:#e8eef4;--bad:#b3261e;
+  --shadow:0 1px 3px rgba(18,40,60,.12),0 8px 24px rgba(18,40,60,.07)}
+@media (prefers-color-scheme:dark){:root{--bg:#10161d;--panel:#18222d;--ink:#e8eef4;--muted:#9fb0c0;--line:#2b3a49;--navy:#7fb3dd;--chip:#223140;--shadow:0 1px 3px rgba(0,0,0,.4)}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,-apple-system,Arial,sans-serif;padding:0 16px 40px}
+.wrap{max-width:720px;margin:0 auto}
+header.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px 0 14px;border-bottom:1px solid var(--line);margin-bottom:20px}
+.brand h1{margin:0;font-size:22px;letter-spacing:.2px;color:var(--navy)}
+.brand h1 .four{color:var(--accent)}
+.brand .tag{color:var(--muted);font-size:12px}
+.eng{text-align:right}
+.eng .name{font-weight:700;font-size:14px}
+.eng .role{color:var(--muted);font-size:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;box-shadow:var(--shadow)}
+.drop{display:block;border:1px dashed var(--line);border-radius:10px;padding:18px;text-align:center;cursor:pointer;background:var(--chip)}
+.drop .big{font-weight:700}
+.drop .small{color:var(--muted);font-size:13px;margin-top:2px;word-break:break-all}
+.drop input{display:none}
+button{min-height:38px;padding:7px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:inherit;cursor:pointer;font:inherit;font-weight:600}
+button.primary{background:var(--navy);border-color:var(--navy);color:#fff}
+@media (prefers-color-scheme:dark){button.primary{color:#0d1b29}}
+button[disabled]{opacity:.45;cursor:not-allowed}
+.goRow{margin-top:14px}
+#status{color:var(--muted);font-size:13px;margin-top:10px}
+#status:empty{margin-top:0}
+#error{color:var(--bad);font-size:14px;margin-top:12px}
+ul.floors{list-style:none;margin:16px 0 0;padding:0;border-top:1px solid var(--line)}
+ul.floors li{display:flex;justify-content:space-between;gap:12px;padding:10px 2px;border-bottom:1px solid var(--line);font-size:15px}
+ul.floors li .f{font-weight:600}
+ul.floors li .a{font-variant-numeric:tabular-nums;color:var(--navy);font-weight:700}
+.dlRow{margin-top:16px}
 </style>
 </head>
 <body>
-<h1>DWF areas</h1>
-<p class="hint">Upload a municipality DWF. You get the same file back with an area polyline on each floor.</p>
-<div class="card">
-  <input id="file" type="file" accept=".dwf,.dwfx">
-  <button id="go" disabled>Read floors</button>
-  <div id="status"></div>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <h1>Polyline<span class="four">4</span>MEW</h1>
+      <div class="tag">MEW Air-Conditioning Areas</div>
+    </div>
+    <div class="eng">
+      <div class="name">Eng / Mina Mousa</div>
+      <div class="role">DWF areas</div>
+    </div>
+  </header>
+  <div class="card">
+    <label class="drop" id="dropZone">
+      <input id="file" type="file" accept=".dwf,.dwfx">
+      <div class="big">Upload DWF</div>
+      <div class="small" id="pickName">Drop the DWF here, or tap to choose it</div>
+    </label>
+    <div class="goRow"><button id="go" class="primary" disabled>Read floors</button></div>
+    <div id="status"></div>
+    <div id="error" hidden></div>
+    <ul class="floors" id="results" hidden></ul>
+    <div class="dlRow" id="dlRow" hidden><button id="dl" class="primary">Download DWF</button></div>
+  </div>
 </div>
 <script src="parser.js"></script>
 <script type="module">
@@ -30,13 +70,21 @@ import {findPanels} from './panels9.js';
 import {orthoSnap, fillSmallNotches, trimExcursions} from './ortho.js';
 import {pullOffPlotBorder, fillSmallSteps} from './border.js';
 const fileInput=document.getElementById('file'), go=document.getElementById('go'),
-      statusEl=document.getElementById('status');
+      statusEl=document.getElementById('status'), errEl=document.getElementById('error'),
+      resultsEl=document.getElementById('results'), dlRow=document.getElementById('dlRow'),
+      dlBtn=document.getElementById('dl'), pickName=document.getElementById('pickName');
 const say=t=>{ statusEl.textContent=t; };
-fileInput.addEventListener('change', ()=>{ go.disabled=!fileInput.files.length; say(''); });
+const showError=m=>{ errEl.textContent=m; errEl.hidden=false; };
+fileInput.addEventListener('change', ()=>{
+  const n=fileInput.files.length;
+  go.disabled=!n;
+  if(n) pickName.textContent=fileInput.files[0].name;
+  say(''); errEl.hidden=true; resultsEl.hidden=true; dlRow.hidden=true;
+});
 function manualBoxes(){ return []; }
 go.addEventListener('click', async ()=>{
   const f=fileInput.files[0]; if(!f) return;
-  go.disabled=true; say('Reading…');
+  go.disabled=true; say('Reading…'); errEl.hidden=true; resultsEl.hidden=true; dlRow.hidden=true;
   try{
     const buf=await f.arrayBuffer();
     const doc=await window.__dbg.parseDWF(buf);
@@ -46,8 +94,9 @@ go.addEventListener('click', async ()=>{
     if(!manual) panels=findPanels(sheet);
     const lines=['file: '+f.name,'segments: '+(sheet.segs||[]).length,
                  (manual?'floors given: ':'panels found: ')+panels.length];
-    const floors=[];
+    const floors=[], results=[];
     for(const p of panels){
+      let areaM2=null;
       let txt='  '+(p.floor||'?')+' — ';
       
       try{
@@ -154,7 +203,8 @@ go.addEventListener('click', async ()=>{
           }
           { let ar=0; for(let i3=0;i3<ring.length;i3++){ const a3=ring[i3], b3=ring[(i3+1)%ring.length]; ar+=a3.x*b3.y-b3.x*a3.y; }
             const m2=Math.abs(ar/2)*131.8*131.8/1e6;
-            txt+=' ring='+m2.toFixed(2)+' m2'; }
+            txt+=' ring='+m2.toFixed(2)+' m2'; areaM2=m2; }
+          results.push({floor:p.floor,m2:areaM2});
           floors.push({name:p.floor,include:true,scaleDenom:131.8,
             region:p.region,
             pts:ring, holes:[]});
@@ -162,17 +212,29 @@ go.addEventListener('click', async ()=>{
       }catch(e){ txt+='not read ('+(e&&e.message)+') ['+String(e&&e.stack||'').split('\n').slice(1,4).join(' | ')+']'; }
       lines.push(txt);
     }
-    say(lines.join('\n')+'\nwriting…');
+    const ok=results.filter(r=>r.m2!=null&&isFinite(r.m2));
+    if(!floors.length||!ok.length) throw new Error('No floor outline could be read.');
     const out=await window.__dbg.buildDWF(doc,floors,131.8);
     const bytes=(out&&out.bytes)?out.bytes:out;
     const blob=(bytes instanceof Blob)?bytes:new Blob([bytes],{type:'application/octet-stream'});
-    const a=document.createElement('a');
-    a.href=URL.createObjectURL(blob);
-    a.download='areas-'+f.name;
-    document.body.appendChild(a); a.click();
     window.__lastFloors=floors;
-    say(lines.join('\n')+'\nwritten: '+floors.length+' floors, '+(blob.size||0)+' bytes\nchecks: '+((out&&out.checks)||[]).slice(0,3).join(' | '));
-  }catch(e){ say('Error: '+(e&&e.message||e)); }
+    resultsEl.innerHTML='';
+    ok.forEach(r=>{
+      const li=document.createElement('li');
+      const a=document.createElement('span'); a.className='f'; a.textContent=r.floor||'Floor';
+      const b=document.createElement('span'); b.className='a'; b.textContent=r.m2.toFixed(2)+' m²';
+      li.appendChild(a); li.appendChild(b); resultsEl.appendChild(li);
+    });
+    resultsEl.hidden=false;
+    dlBtn.onclick=()=>{
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(blob);
+      a.download='areas-'+f.name;
+      document.body.appendChild(a); a.click();
+    };
+    dlRow.hidden=false;
+    say('One yellow outline per floor. Same drawing back, nothing else changed.');
+  }catch(e){ showError('Could not read this drawing.'+(e&&e.message?' ('+e.message+')':'')); }
   go.disabled=false;
 });
 </script>
