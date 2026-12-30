@@ -119,6 +119,10 @@ go.addEventListener('click', async ()=>{
     let panels=manualBoxes();
     const manual=panels.length>0;
     if(!manual) panels=findPanels(sheet);
+    /* one outline per floor: duplicate FLOOR PLAN titles or duplicate panels
+       collapse to the first panel that carries that floor's name */
+    { const seen=new Set();
+      panels=panels.filter(p=>{ const k=(p.floor||'?'); if(seen.has(k)) return false; seen.add(k); return true; }); }
     const lines=['file: '+f.name,'segments: '+(sheet.segs||[]).length,
                  (manual?'floors given: ':'panels found: ')+panels.length];
     const floors=[], results=[];
