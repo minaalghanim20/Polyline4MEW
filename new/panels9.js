@@ -145,6 +145,68 @@ function cleanTitle(t){ return String((t&&t.text)||'').replace(/\\\\?A\d;/g,'').
    The floor titles are real text, one under each plan: take the FLOOR PLAN titles (never FLOOR AREA PLAN),
    find the row of plans as the densest band of segments, then grow each title sideways until the white
    gap that separates one plan from the next. */
+
+/* Some sheets print every floor title in one header strip at the top of the
+   sheet, with the plans below it. There the title is not inside its plan, so
+   the usual path cannot place it. This path reads the header row, splits the
+   drawing below it into columns by the long vertical lines, and gives each
+   title the column its x falls in; the frame is that column's own plot border
+   (the bounding box of the drawing inside the column). */
+function headerRowPanels(doc, named){
+  const segs=doc.segs||[];
+  if(!segs.length||!named.length) return [];
+  const ys=named.map(t=>t.y).sort((a,b)=>a-b);
+  const rowTop=ys[0], rowBot=ys[ys.length-1];
+  if(rowBot-rowTop>60) return [];                 /* not one row */
+  let yMax=-Infinity;
+  for(const g of segs){ if(g[1]>yMax)yMax=g[1]; if(g[3]>yMax)yMax=g[3]; }
+  if(!(yMax>rowBot+40)) return [];
+  /* column edges: the long vertical lines below the header row */
+  const xs=[];
+  for(const g of segs){
+    if(Math.abs(g[2]-g[0])>0.6) continue;
+    const len=Math.abs(g[3]-g[1]);
+    if(len<80) continue;
+    if(Math.max(g[1],g[3])<rowBot) continue;
+    xs.push(g[0]);
+  }
+  if(xs.length<4) return [];
+  xs.sort((a,b)=>a-b);
+  const edges=[];
+  for(const x of xs){ if(!edges.length||x-edges[edges.length-1]>8) edges.push(x); }
+  if(edges.length<3) return [];
+  const out=[];
+  for(const t of named){
+    let i=0;
+    for(let k=0;k<edges.length-1;k++){ if(t.x>=edges[k]-30&&t.x<=edges[k+1]+30){ i=k; break; } }
+    const x0=edges[i]-6, x1=edges[Math.min(i+1,edges.length-1)]+6;
+    const y0=rowBot+4, y1=yMax+2;
+    if(x1-x0<60||y1-y0<60) continue;
+    /* the plot border: the drawing's own extent inside the column */
+    let bx0=Infinity,bx1=-Infinity,by0=Infinity,by1=-Infinity,n=0;
+    for(const g of segs){
+      const mx=(g[0]+g[2])/2, my=(g[1]+g[3])/2;
+      if(mx<x0||mx>x1||my<y0||my>y1) continue;
+      bx0=Math.min(bx0,g[0],g[2]); bx1=Math.max(bx1,g[0],g[2]);
+      by0=Math.min(by0,g[1],g[3]); by1=Math.max(by1,g[1],g[3]); n++;
+    }
+    if(n<50||!(bx1>bx0)||!(by1>by0)) continue;
+    /* a legend or table box is not a plan: it carries no room labels, and it is
+       small beside the column it sits in */
+    const ROOMRE=/BED|BATH|SITTING|DEWANIYA|KITCHEN|MAID|LAUNDRY|STORE|MECH|WASH|DRIVER|PANTRY|RECEPTION|DINING|HALL|LIVING|GYM|POOL|غرفة|حمام|مطبخ|مجلس|ديوانية|صالة|مخزن|غسيل|سائق|مسبح/i;
+    const labels=(doc.texts||[]).filter(x=>x&&isFinite(x.x)&&x.x>=bx0-4&&x.x<=bx1+4&&x.y>=by0-4&&x.y<=by1+4&&ROOMRE.test(String(x.text)));
+    const frameArea=(bx1-bx0)*(by1-by0);
+    const colArea=(x1-x0)*(y1-y0);
+    if(!labels.length) continue;
+    if(frameArea<colArea*0.06) continue;
+    out.push({floor:t.floor,title:t.s.slice(0,40),t:t,complete:true,segs:n,frame:true,
+              region:{x0:bx0-2,x1:bx1+2,y0:Math.max(by0-2,y0),y1:by1+2}});
+  }
+  /* one panel per floor, first title wins */
+  const seen=new Set();
+  return out.filter(p=>{ if(seen.has(p.floor)) return false; seen.add(p.floor); return true; });
+}
+
 export function findPanelsByTitle(doc,opts={}){
   const segs=doc.segs||[];
   if(!segs.length) return [];
@@ -286,5 +348,31 @@ export function findPanelsByTitle(doc,opts={}){
    fallback guessed, and every wrong result Mina saw came from it; a sheet with
    no recognizable title now yields no panels and the page says so. */
 export function findPanels(doc,opts={}){
-  try{ const p=findPanelsByTitle(doc,opts); return p||[]; }catch(e){ return []; }
+  let p=[];
+  try{ p=findPanelsByTitle(doc,opts)||[]; }catch(e){ p=[]; }
+  /* Header-row layout: only for sheets where the titles are not inside their
+     plans - every title in one strip near the top and none of the usual panels
+     carrying a frame. Municipality sheets keep the first path untouched. */
+  try{
+    const titles=(doc.texts||[]).filter(t=>t&&isFinite(t.x)&&isFinite(t.y))
+      .map(t=>({x:+t.x,y:+t.y,s:cleanTitle(t)}))
+      .map(t=>({...t,floor:floorOf(t.s)}))
+      .filter(t=>t.floor&&(/FLOOR\s+PLAN|AREA/i.test(t.s)||TITLE_AR.test(t.s))&&
+              !/FENCE|SITE|LOCATION|KEY|موقع|مفتاح/i.test(t.s));
+    if(titles.length>=2){
+      const ys=titles.map(t=>t.y);
+      let yMax=-Infinity; for(const g of (doc.segs||[])){ if(g[1]>yMax)yMax=g[1]; if(g[3]>yMax)yMax=g[3]; }
+      const headerRow=(Math.max(...ys)-Math.min(...ys)<=60)&&(Math.min(...ys)<yMax*0.25);
+      const framed=p.filter(x=>x.frame).length;
+      if(headerRow&&framed===0){
+        const alt=headerRowPanels(doc,titles);
+        /* only take the header-row reading when it covers at least as many
+           floors as the usual path did: a floor that reads today must not
+           disappear */
+        const floorsOf=a=>new Set(a.filter(x=>!x.degenerate).map(x=>x.floor)).size;
+        if(alt.length&&floorsOf(alt)>=floorsOf(p)) return alt;
+      }
+    }
+  }catch(e){}
+  return p;
 }

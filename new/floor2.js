@@ -1,7 +1,9 @@
 import * as E from './engine.js';
 import {mergeLines} from './walls2.js';
 
-export const OUTDOOR=/(OPEN|SKY ?LIGHT|COURT|ROOF|TERRACE|BALCON|YARD|GARDEN|FENCE|STREET|NEIGHBOU?R|DEDUCT|NOT COUNTED|LIGHT ?WELL|VOID|SHAFT|GRILL)/i;
+/* A pool is not air-conditioned, so it is out of the outline, like a terrace,
+   balcony or courtyard. Mina's standing rule. */
+export const OUTDOOR=/(OPEN|SKY ?LIGHT|COURT|ROOF|TERRACE|BALCON|YARD|GARDEN|FENCE|STREET|NEIGHBOU?R|DEDUCT|NOT COUNTED|LIGHT ?WELL|VOID|SHAFT|GRILL|POOL|SWIMMING|مسبح|المسبح|حمام سباحة|حوض)/i;
 export const ROOMWORD=/(BED|ROOM|BATH|TOILET|DRESS|MAID|LIVING|KITCHEN|PANTRY|WASH|STORE|HALL|LOBBY|SITTING|RECEPTION|DEWAN|MUGALLAT|DRIVER|LIFT|SHOWER|MECH|GUEST|LAUNDRY|MAJLIS|SERVICE|PASSAGE|CORRIDOR|STAIR|GALLERY|DINING|OFFICE)/i;
 const NORM=s=>String(s||'').replace(/[\u064B-\u0652\u0640]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه');
 
