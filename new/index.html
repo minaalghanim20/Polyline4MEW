@@ -159,7 +159,7 @@ go.addEventListener('click', async ()=>{
     const denom=sc.denom;
     scaleEl.hidden=false;
     scaleEl.textContent='Scale 1:'+denom.toFixed(1).replace(/\.0$/,'')+' ('+
-      (sc.source==='labels'?'read from the drawing\'s dimensions':
+      (String(sc.source).indexOf('labels')===0?'read from the drawing\'s dimensions':
        sc.source==='printed'?'from the printed scale':'default - the drawing has too few dimension labels')+')';
     let panels=manualBoxes();
     const manual=panels.length>0;
@@ -172,6 +172,7 @@ go.addEventListener('click', async ()=>{
                  (manual?'floors given: ':'panels found: ')+panels.length];
     const floors=[], results=[]; let refuse=null;
     for(const p of panels){
+      if(p.degenerate){ results.push({floor:p.floor,m2:null,why:p.degenerate}); lines.push('  '+(p.floor||'?')+' — REFUSED: '+p.degenerate); continue; }
       let areaM2=null;
       let txt='  '+(p.floor||'?')+' — ';
       
@@ -283,7 +284,7 @@ go.addEventListener('click', async ()=>{
           /* a sliver, a shape spanning the sheet or an impossible area is not a
              floor plan: say why and leave the floor blank (the download still
              carries whatever could be read) */
-          const bad=checkRing(ring,areaM2,sheet);
+          const bad=checkRing(ring,areaM2,sheet,p);
           if(bad){ refuse=p.floor; results.push({floor:p.floor,m2:null,why:bad}); txt+=' REFUSED: '+bad; }
           else floors.push({name:p.floor,include:true,scaleDenom:denom,
             region:p.region,

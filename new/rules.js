@@ -41,7 +41,8 @@ export function pickScale(sheet, opts={}){
 
 /* An outline that is a sliver, spans the sheet, or has an area no floor plate
    has is not a floor plan: say so and leave that floor blank. */
-export function checkRing(ring, areaM2, sheet, opts={}){
+export function checkRing(ring, areaM2, sheet, panel, opts={}){
+  opts=opts||{};
   const MIN_A=opts.minArea||8, MAX_A=opts.maxArea||2500;
   if(!ring||ring.length<3) return 'no outline could be traced';
   if(!(areaM2>0)) return 'no area could be measured';
@@ -52,6 +53,15 @@ export function checkRing(ring, areaM2, sheet, opts={}){
   if(areaM2<MIN_A) return 'the outline is only '+areaM2.toFixed(1)+' m², too small to be a floor';
   if(areaM2>MAX_A) return 'the outline covers '+areaM2.toFixed(0)+' m², too large to be one floor';
   if(sheetW&&w>sheetW*0.5) return 'the outline runs across the whole sheet';
+  /* a strip that runs from edge to edge of its own panel is a drawing line
+     picked up as a closed shape, not a floor */
+  if(panel&&panel.region){
+    const pw=panel.region.x1-panel.region.x0, ph=panel.region.y1-panel.region.y0;
+    if(pw>0&&ph>0){
+      if(w>=0.85*pw&&h<=0.45*ph) return 'the outline runs across the sheet as a strip, not a floor';
+      if(h>=0.85*ph&&w<=0.45*pw) return 'the outline runs down the sheet as a strip, not a floor';
+    }
+  }
   if(bbox>0&&(w/h>14||h/w>14)) return 'the outline is a sliver, not a floor plan';
   if(bbox>0&&areaM2>0){
     /* fill ratio: a real floor fills a good part of its own box */

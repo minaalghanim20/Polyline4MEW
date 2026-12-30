@@ -264,6 +264,12 @@ export function findPanelsByTitle(doc,opts={}){
       p.region.y1=nudge(hy,p.region.y1,1);
     }
   }
+  /* a title whose panel has no room for a plan is not a floor: mark it so the
+     page can say why instead of outlining an empty strip */
+  for(const p of out){
+    const w=p.region.x1-p.region.x0, h=p.region.y1-p.region.y0;
+    if(w<25||h<25) p.degenerate='the sheet has no frame around this floor title';
+  }
   return out;
 }
 
