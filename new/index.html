@@ -68,6 +68,7 @@ ul.floors li{display:flex;justify-content:space-between;align-items:baseline;gap
 ul.floors li .f{font-weight:600;letter-spacing:.2px}
 ul.floors li .a{font-variant-numeric:tabular-nums;color:var(--accent);font-weight:700}
 .dlRow{margin-top:24px}
+.floors .w{display:block;font-size:11px;color:#b4762a;margin-top:2px}
 </style>
 </head>
 <body>
@@ -126,6 +127,7 @@ ul.floors li .a{font-variant-numeric:tabular-nums;color:var(--accent);font-weigh
 <script type="module">
 import {outlineFloor} from './floor3.js';
 import {findPanels} from './panels9.js';
+import {areaPlanTables} from './areaplan.js';
 import {orthoSnap, fillSmallNotches, trimExcursions} from './ortho.js';
 import {pullOffPlotBorder, fillSmallSteps} from './border.js';
 import {pickScale, checkRing} from './rules.js';
@@ -168,12 +170,17 @@ go.addEventListener('click', async ()=>{
        collapse to the first panel that carries that floor's name */
     { const seen=new Set();
       panels=panels.filter(p=>{ const k=(p.floor||'?'); if(seen.has(k)) return false; seen.add(k); return true; }); }
+    /* the drawing's own AREA PLAN table: where it prints a COVERED AREA table
+       whose rows add up to its TOTAL, that printed total is the official
+       number - the municipality compares against it, so it is what we show */
+    let printed={};
+    try{ for(const t of areaPlanTables(doc)) if(t.floor&&t.consistent&&t.total>5&&!printed[t.floor]) printed[t.floor]=t.total; }catch(e){}
     const lines=['file: '+f.name,'segments: '+(sheet.segs||[]).length,
                  (manual?'floors given: ':'panels found: ')+panels.length];
     const floors=[], results=[]; let refuse=null;
     for(const p of panels){
       if(p.degenerate){ results.push({floor:p.floor,m2:null,why:p.degenerate}); lines.push('  '+(p.floor||'?')+' — REFUSED: '+p.degenerate); continue; }
-      let areaM2=null;
+      let areaM2=null, unstable=null;
       let txt='  '+(p.floor||'?')+' — ';
       
       try{
@@ -284,14 +291,29 @@ go.addEventListener('click', async ()=>{
           /* a sliver, a shape spanning the sheet or an impossible area is not a
              floor plan: say why and leave the floor blank (the download still
              carries whatever could be read) */
-          const bad=checkRing(ring,areaM2,sheet,p);
+          let bad=checkRing(ring,areaM2,sheet,p);
+          /* a number that moves when the search window moves is not a number:
+             re-measure with the window nudged and refuse. A floor whose area is
+             printed on the drawing keeps its printed total, so this only guards
+             floors we measure ourselves. */
+          if(!bad&&printed[p.floor]==null&&areaM2>1){
+            try{
+              const r2=outlineFloor(sheet,{...p.region,x0:p.region.x0-0.5,x1:p.region.x1+0.5,y0:p.region.y0-0.5,y1:p.region.y1+0.5},p.floor,
+                {denom:denom,notchFill:15,stairFill:(p.floor==='GROUND'||p.floor==='BASEMENT'),stairFillD:31});
+              const alt=r2.res.net;
+              if(alt>1&&Math.abs(alt-areaM2)/areaM2>0.05)
+                unstable='the outline moves to '+alt.toFixed(2)+' m² when the search window shifts half a millimetre - check the drawn line by hand';
+            }catch(e){}
+          }
+          if(!bad&&p.frameM2&&areaM2<p.frameM2*0.25)
+            bad='the outline covers only '+(100*areaM2/p.frameM2).toFixed(0)+'% of its plot frame - the plan is mostly open space, not a floor plate';
           if(bad){ refuse=p.floor; results.push({floor:p.floor,m2:null,why:bad}); txt+=' REFUSED: '+bad; }
           else floors.push({name:p.floor,include:true,scaleDenom:denom,
             region:p.region,
             pts:ring, holes:[]});
         }
       }catch(e){ txt+='not read ('+(e&&e.message)+') ['+String(e&&e.stack||'').split('\n').slice(1,4).join(' | ')+']'; }
-      if(!results.some(r=>r.floor===p.floor&&r.m2===null&&r.why)) results.push({floor:p.floor,m2:areaM2});
+      if(!results.some(r=>r.floor===p.floor&&r.m2===null&&r.why)) results.push({floor:p.floor,m2:areaM2,unstable:unstable});
       lines.push(txt);
     }
     const ok=results.filter(r=>r.m2!=null&&isFinite(r.m2));
@@ -311,7 +333,22 @@ go.addEventListener('click', async ()=>{
       const li=document.createElement('li');
       const a=document.createElement('span'); a.className='f'; a.textContent=r.floor||'Floor';
       const b=document.createElement('span'); b.className='a';
-      b.textContent=(r.m2!=null&&isFinite(r.m2))?r.m2.toFixed(2)+' m²':'—';
+      const pr=printed[r.floor];
+      b.textContent=(pr!=null)?pr.toFixed(2)+' m²':((r.m2!=null&&isFinite(r.m2))?r.m2.toFixed(2)+' m²':'—');
+      if(r.unstable){
+        const w0=document.createElement('span'); w0.className='w'; w0.textContent=r.unstable; li.appendChild(w0);
+      }
+      if(pr!=null){
+        li.title='official total printed on the drawing: '+pr.toFixed(2)+' m²';
+        if(r.m2!=null&&isFinite(r.m2)&&pr>0){
+          const d=(r.m2-pr)/pr*100;
+          if(Math.abs(d)>5){
+            const w=document.createElement('span'); w.className='w';
+            w.textContent='outline is '+(d>0?'+':'')+d.toFixed(1)+'% against the printed total - check the drawn line by hand';
+            li.appendChild(w);
+          }
+        }
+      }
       if(r.why){ a.title=r.why; li.title=r.why; }
       li.appendChild(a); li.appendChild(b); resultsEl.appendChild(li);
     });

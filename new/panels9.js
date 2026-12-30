@@ -1,6 +1,8 @@
 /* Kuwaiti municipality sheets carry the floor in Arabic as often as in
    English: المسقط/المخطط/المساقط + الطابق/الدور + الأرضي/الأول/الثاني/السطح/
    البدروم/السرداب. Both are read the same way. */
+import {readFloor} from './floor2.js';
+
 const FLOORS=[[/BASEMENT|بدروم|سرداب|قبو/i,'BASEMENT'],
               [/GROUND|G\.FLOOR|أرضي|الارضى|الأرضي/i,'GROUND'],
               [/FIRST|1st|FIrst|أول|اول|الأول|الاول/i,'FIRST'],
@@ -154,13 +156,15 @@ function cleanTitle(t){ return String((t&&t.text)||'').replace(/\\\\?A\d;/g,'').
    (the bounding box of the drawing inside the column). */
 function headerRowPanels(doc, named){
   const segs=doc.segs||[];
+  const DBG=(typeof process!=='undefined'&&process.env&&process.env.DBG);
+  if(DBG) console.error('HRP enter named',named.length);
   if(!segs.length||!named.length) return [];
   const ys=named.map(t=>t.y).sort((a,b)=>a-b);
   const rowTop=ys[0], rowBot=ys[ys.length-1];
-  if(rowBot-rowTop>60) return [];                 /* not one row */
+  if(rowBot-rowTop>110){ if(DBG)console.error('HRP not-one-row',rowTop,rowBot); return []; }
   let yMax=-Infinity;
   for(const g of segs){ if(g[1]>yMax)yMax=g[1]; if(g[3]>yMax)yMax=g[3]; }
-  if(!(yMax>rowBot+40)) return [];
+  if(!(yMax>rowBot+40)){ if(DBG)console.error('HRP yMax',yMax,rowBot); return []; }
   /* column edges: the long vertical lines below the header row */
   const xs=[];
   for(const g of segs){
@@ -170,13 +174,64 @@ function headerRowPanels(doc, named){
     if(Math.max(g[1],g[3])<rowBot) continue;
     xs.push(g[0]);
   }
-  if(xs.length<4) return [];
+  if(xs.length<4){ if(DBG)console.error('HRP xs',xs.length); return []; }
+  if(DBG)console.error('HRP xs ok',xs.length);
   xs.sort((a,b)=>a-b);
   const edges=[];
   for(const x of xs){ if(!edges.length||x-edges[edges.length-1]>8) edges.push(x); }
-  if(edges.length<3) return [];
+  if(edges.length<3){ if(DBG)console.error('HRP edges',edges.length); return []; }
+  /* one title per floor is enough to place that floor, and each title costs a
+     flood search, so the page stays quick on sheets with many title matches */
+  const byFloor=new Map();
+  for(const t of named) if(!byFloor.has(t.floor)) byFloor.set(t.floor,t);
+  /* one band flood for the whole plans area */
+  let BAND_ROOMS=null;
+  try{
+    let sx0=Infinity,sx1=-Infinity;
+    for(const g of segs){ sx0=Math.min(sx0,g[0],g[2]); sx1=Math.max(sx1,g[0],g[2]); }
+    const band={x0:sx0,x1:sx1,y0:rowBot+4,y1:yMax+2};
+    const RB=readFloor(doc,band,{denom:100});
+    BAND_ROOMS=(RB.regions||[]).filter(r=>r.closed&&r.box&&r.areaM2>4&&r.roomLbl&&r.roomLbl.length&&!(r.outLbl&&r.outLbl.length));
+    if(typeof process!=='undefined'&&process.env&&process.env.DBG){
+      console.error('BAND win',[band.x0,band.x1,band.y0,band.y1].map(Math.round).join(','),'regions',(RB.regions||[]).length,'rooms',BAND_ROOMS.length);
+      console.error('BAND rooms',JSON.stringify(BAND_ROOMS.slice(0,12).map(r=>[Math.round(r.areaM2),(r.box||[]).map(Math.round).join('x'),(r.roomLbl||[])[0]])));
+    }
+  }catch(e){ if(typeof process!=='undefined'&&process.env&&process.env.DBG) console.error('BAND ERR',e.message); BAND_ROOMS=[]; }
+  /* the plans row: below the header the drawing is dense for the height of one
+     row of plans, then thin. Bound the search windows to it, so a column does
+     not reach the title block at the bottom of the sheet. */
+  let planY0=rowBot+4, planY1=yMax+2;
+  {
+    const BIN=2, nb=Math.ceil((yMax-rowBot)/BIN);
+    const dens=new Float64Array(nb);
+    for(const g of segs){
+      const my=(g[1]+g[3])/2;
+      if(my<rowBot||my>yMax) continue;
+      dens[Math.min(nb-1,Math.floor((my-rowBot)/BIN))]++;
+    }
+    let mx=0; for(const v of dens) if(v>mx) mx=v;
+    const th=mx*0.15;
+    let bestS=-1,bestE=-1,s=-1;
+    for(let i=0;i<nb;i++){
+      if(dens[i]>=th){ if(s<0) s=i; }
+      else { if(s>=0){ if(bestE<0||i-s>bestE-bestS){bestS=s;bestE=i;} s=-1; } }
+    }
+    if(s>=0&&(bestE<0||nb-s>bestE-bestS)){bestS=s;bestE=nb;}
+    if(bestE>bestS+10){ planY0=rowBot+bestS*BIN-4; planY1=rowBot+bestE*BIN+4; }
+    /* the rooms found by the band flood know where the plans are: use their
+       own vertical extent when there are enough of them */
+    if(BAND_ROOMS&&BAND_ROOMS.length>=4){
+      let ry0=Infinity,ry1=-Infinity;
+      for(const r of BAND_ROOMS){
+        ry0=Math.min(ry0,Math.min(r.box[2],r.box[3]));
+        ry1=Math.max(ry1,Math.max(r.box[2],r.box[3]));
+      }
+      if(ry1>ry0+40){ planY0=ry0-10; planY1=ry1+10; }
+    }
+    if(DBG) console.error('PLANROW',Math.round(planY0),Math.round(planY1));
+  }
   const out=[];
-  for(const t of named){
+  for(const t of [...byFloor.values()]){
     let i=0;
     for(let k=0;k<edges.length-1;k++){ if(t.x>=edges[k]-30&&t.x<=edges[k+1]+30){ i=k; break; } }
     const x0=edges[i]-6, x1=edges[Math.min(i+1,edges.length-1)]+6;
@@ -190,16 +245,51 @@ function headerRowPanels(doc, named){
       bx0=Math.min(bx0,g[0],g[2]); bx1=Math.max(bx1,g[0],g[2]);
       by0=Math.min(by0,g[1],g[3]); by1=Math.max(by1,g[1],g[3]); n++;
     }
+    if(DBG) console.error('HRP title',t.floor,'col',[x0,x1,y0,y1].map(Math.round).join(','),'n',n,'box',[bx0,bx1,by0,by1].map(Math.round).join(','));
     if(n<50||!(bx1>bx0)||!(by1>by0)) continue;
+    /* The region window is not the plan. Flood the column inside the plans row
+       and keep the closed component nearest this floor's title whose area is a
+       plausible floor plate (40-800 m2) - that excludes both a single room and
+       the plot frame, and the window stops being an input. */
+    let rx0=bx0,rx1=bx1,ry0=by0,ry1=by1,frameM2=null;
+    try{
+      const win={x0:x0-80,x1:x1+80,y0:planY0,y1:planY1};
+      const R2=readFloor(doc,win,{denom:100});
+      /* The region is the plan's own extent: the bounding box of the closed,
+         labelled rooms the column holds. No pad to tune - the rooms say where
+         the plan starts and stops. */
+      const parts=(R2.regions||[]).filter(r=>r.closed&&r.box&&r.roomLbl&&r.roomLbl.length&&r.areaM2>=6&&r.areaM2<=900);
+      if(DBG) console.error('CANDS',t.floor,JSON.stringify(parts.map(r=>[+r.areaM2.toFixed(1),(r.roomLbl||[])[0]]).sort((a,b)=>b[0]-a[0]).slice(0,10)));
+      if(parts.length){
+        frameM2=+parts.reduce((a,b)=>a+b.areaM2,0).toFixed(1);
+        const px0=Math.min(...parts.map(r=>Math.min(r.box[0],r.box[1]))), px1=Math.max(...parts.map(r=>Math.max(r.box[0],r.box[1])));
+        const py0=Math.min(...parts.map(r=>Math.min(r.box[2],r.box[3]))), py1=Math.max(...parts.map(r=>Math.max(r.box[2],r.box[3])));
+        rx0=px0-10; rx1=px1+10; ry0=Math.max(py0-10,planY0); ry1=py1+10;
+      }
+    }catch(e){ if(DBG) console.error('PICK ERR',t.floor,e.message); }
+    bx0=rx0; bx1=rx1; by0=ry0; by1=ry1;
     /* a legend or table box is not a plan: it carries no room labels, and it is
        small beside the column it sits in */
     const ROOMRE=/BED|BATH|SITTING|DEWANIYA|KITCHEN|MAID|LAUNDRY|STORE|MECH|WASH|DRIVER|PANTRY|RECEPTION|DINING|HALL|LIVING|GYM|POOL|غرفة|حمام|مطبخ|مجلس|ديوانية|صالة|مخزن|غسيل|سائق|مسبح/i;
     const labels=(doc.texts||[]).filter(x=>x&&isFinite(x.x)&&x.x>=bx0-4&&x.x<=bx1+4&&x.y>=by0-4&&x.y<=by1+4&&ROOMRE.test(String(x.text)));
     const frameArea=(bx1-bx0)*(by1-by0);
     const colArea=(x1-x0)*(y1-y0);
-    if(!labels.length) continue;
-    if(frameArea<colArea*0.06) continue;
-    out.push({floor:t.floor,title:t.s.slice(0,40),t:t,complete:true,segs:n,frame:true,
+    if(typeof process!=='undefined'&&process.env&&process.env.DBG)
+      console.error('PANEL',t.floor,'col',[x0,x1,y0,y1].map(Math.round).join(','),'frame',[bx0,bx1,by0,by1].map(Math.round).join(','),
+        'labels',labels.length,'ratio',(frameArea/colArea).toFixed(3));
+    if(!labels.length){
+      /* a floor title with nothing readable under it is refused, never dropped:
+         a missing row reads as "this drawing has no such floor" */
+      out.push({floor:t.floor,title:t.s.slice(0,40),t:t,complete:true,segs:n,
+                degenerate:'no room labels could be read inside this floor title\'s column'});
+      continue;
+    }
+    if(frameArea<colArea*0.06){
+      out.push({floor:t.floor,title:t.s.slice(0,40),t:t,complete:true,segs:n,
+                degenerate:'the box around this floor title is too small to be a plan'});
+      continue;
+    }
+    out.push({floor:t.floor,title:t.s.slice(0,40),t:t,complete:true,segs:n,frame:true,frameM2,
               region:{x0:bx0-2,x1:bx1+2,y0:Math.max(by0-2,y0),y1:by1+2}});
   }
   /* one panel per floor, first title wins */
@@ -362,15 +452,24 @@ export function findPanels(doc,opts={}){
     if(titles.length>=2){
       const ys=titles.map(t=>t.y);
       let yMax=-Infinity; for(const g of (doc.segs||[])){ if(g[1]>yMax)yMax=g[1]; if(g[3]>yMax)yMax=g[3]; }
-      const headerRow=(Math.max(...ys)-Math.min(...ys)<=60)&&(Math.min(...ys)<yMax*0.25);
+      if(typeof process!=='undefined'&&process.env&&process.env.DBG)
+        console.error('findPanels titles',titles.length,'ys',Math.min(...ys).toFixed(1),Math.max(...ys).toFixed(1),'yMax',yMax.toFixed(1),'framed',p.filter(x=>x.frame).length);
+      const headerRow=(Math.max(...ys)-Math.min(...ys)<=110)&&(Math.min(...ys)<yMax*0.25);
       const framed=p.filter(x=>x.frame).length;
       if(headerRow&&framed===0){
         const alt=headerRowPanels(doc,titles);
         /* only take the header-row reading when it covers at least as many
            floors as the usual path did: a floor that reads today must not
            disappear */
-        const floorsOf=a=>new Set(a.filter(x=>!x.degenerate).map(x=>x.floor)).size;
-        if(alt.length&&floorsOf(alt)>=floorsOf(p)) return alt;
+        /* take the header-row reading floor by floor: where it found a plan,
+           use it; where it did not, keep whatever the usual path had, so a
+           floor that reads today cannot disappear */
+        if(alt.length){
+          const byFloorAlt=new Map(alt.filter(x=>!x.degenerate).map(x=>[x.floor,x]));
+          const merged=p.map(x=>byFloorAlt.get(x.floor)||x);
+          for(const a of alt) if(!merged.some(m=>m.floor===a.floor)) merged.push(a);
+          return merged;
+        }
       }
     }
   }catch(e){}
