@@ -268,6 +268,6 @@ export function findPanelsByTitle(doc,opts={}){
 }
 
 export function findPanels(doc,opts={}){
-  try{ const p=findPanelsByTitle(doc,opts); if(p&&p.length>=3) return p; }catch(e){}
+  try{ const p=findPanelsByTitle(doc,opts); if(p&&p.length>=1) return p; }catch(e){}
   return legacyPanels(doc,opts);
 }

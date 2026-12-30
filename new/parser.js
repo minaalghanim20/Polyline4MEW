@@ -5708,8 +5708,16 @@ function fmtInch(mm){return String(parseFloat((mm/25.4).toPrecision(12)));}
 Replace only markup nodes identified as this tool's earlier output. */
 var knownNodes=new Set(),removedIds=[];
 var markupStrip=stripStreamAppendage(doc.markupEntry.data,
-/\(Node (\d+) 'AC_AREA_[^']*'\)\n\(Color 255,255,0,(?:127|51)\)\nF\nP \d+ [-\d ,]+\nf\n(?:\(Color 255,0,0,255\)\(Font \(Name 'MS Shell Dlg'\) \(Height \d+\)\)\n\(Text [-\d,]+ '~ \d+ sq units'\)\n)?/g,
+/\(Node (\d+) 'AC_AREA_[^']*'\)\n\(Color 255,255,0,(?:127|51)\)\nF\nP \d+ [-\d ,]+\nf\n(?:\(Color 255,0,0,255\)\(Font \(Name 'MS Shell Dlg'\) \(Height \d+\)\)\n\(Text [-\d,]+ '~ [-\d.,\u066c ]+ sq units'\)\n)?/g,
 function(block,id){knownNodes.add(id);return '';});
+/* Older builds also put the fill on a layer named AC_BOUNDARY_*; that layer and
+   everything inside it is this tool's own earlier output, so remove it too. */
+try{
+  var layerStrip=stripStreamAppendage(doc.markupEntry.data,
+    /\(Layer \d+ 'AC_BOUNDARY_[^']*'\)\n(?:[^\n]*\n)*?(?=\(Layer \d+ '|\/\* EndOfDWF \*\/|\n)/g,
+    function(block){ return ''; });
+  if(layerStrip.changed) doc.markupEntry.data=layerStrip.data;
+}catch(e){}
 var priv=dec.decode(doc.markupPrivateEntry.data);
 var obj=dec.decode(doc.objectDefEntry.data);
 priv=priv.replace(/<Area2D\b[^>]*\/>|<Area2D\b[^>]*>[\s\S]*?<\/Area2D>/g,function(m){

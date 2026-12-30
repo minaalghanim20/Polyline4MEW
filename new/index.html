@@ -59,6 +59,8 @@ button[disabled]{opacity:.4;cursor:not-allowed}
 .goRow{margin-top:24px}
 #status{color:var(--muted);font-size:13.5px;margin-top:16px}
 #status:empty{margin-top:0}
+#scale{color:var(--accent);font-size:12px;letter-spacing:.4px;margin-top:10px}
+#scale:empty{display:none}
 #error{color:var(--bad);font-size:14.5px;margin-top:16px}
 ul.floors{list-style:none;margin:22px 0 0;padding:0;border-top:1px solid var(--line)}
 ul.floors li{display:flex;justify-content:space-between;align-items:baseline;gap:12px;
@@ -114,6 +116,7 @@ ul.floors li .a{font-variant-numeric:tabular-nums;color:var(--accent);font-weigh
     </div>
     <div class="goRow"><button id="go" class="primary" disabled>Read floors</button></div>
     <div id="status"></div>
+    <div id="scale" hidden></div>
     <div id="error" hidden></div>
     <ul class="floors" id="results" hidden></ul>
     <div class="dlRow" id="dlRow" hidden><button id="dl" class="primary">Download DWF</button></div>
@@ -125,11 +128,13 @@ import {outlineFloor} from './floor3.js';
 import {findPanels} from './panels9.js';
 import {orthoSnap, fillSmallNotches, trimExcursions} from './ortho.js';
 import {pullOffPlotBorder, fillSmallSteps} from './border.js';
+import {pickScale, checkRing} from './rules.js';
 const fileInput=document.getElementById('file'), go=document.getElementById('go'),
       statusEl=document.getElementById('status'), errEl=document.getElementById('error'),
       resultsEl=document.getElementById('results'), dlRow=document.getElementById('dlRow'),
       dlBtn=document.getElementById('dl'), pickName=document.getElementById('pickName'),
-      numEl=document.getElementById('contract');
+      numEl=document.getElementById('contract'),
+      scaleEl=document.getElementById('scale');
 const say=t=>{ statusEl.textContent=t; };
 const showError=m=>{ errEl.textContent=m; errEl.hidden=false; };
 fileInput.addEventListener('change', ()=>{
@@ -148,6 +153,14 @@ go.addEventListener('click', async ()=>{
     const buf=await f.arrayBuffer();
     const doc=await window.__dbg.parseDWF(buf);
     const sheet=(doc.sheets&&doc.sheets.length)?doc.sheets[0]:doc;
+    /* the scale comes from the drawing's own dimension labels when enough of
+       them agree, otherwise from the printed 1:N, otherwise the default */
+    const sc=pickScale(sheet);
+    const denom=sc.denom;
+    scaleEl.hidden=false;
+    scaleEl.textContent='Scale 1:'+denom.toFixed(1).replace(/\.0$/,'')+' ('+
+      (sc.source==='labels'?'read from the drawing\'s dimensions':
+       sc.source==='printed'?'from the printed scale':'default - the drawing has too few dimension labels')+')';
     let panels=manualBoxes();
     const manual=panels.length>0;
     if(!manual) panels=findPanels(sheet);
@@ -157,13 +170,13 @@ go.addEventListener('click', async ()=>{
       panels=panels.filter(p=>{ const k=(p.floor||'?'); if(seen.has(k)) return false; seen.add(k); return true; }); }
     const lines=['file: '+f.name,'segments: '+(sheet.segs||[]).length,
                  (manual?'floors given: ':'panels found: ')+panels.length];
-    const floors=[], results=[];
+    const floors=[], results=[]; let refuse=null;
     for(const p of panels){
       let areaM2=null;
       let txt='  '+(p.floor||'?')+' — ';
       
       try{
-        const {res}=outlineFloor(sheet,p.region,p.floor,{denom:131.8,notchFill:15,stairFill:(p.floor==='GROUND'||p.floor==='BASEMENT'),stairFillD:31});
+        const {res}=outlineFloor(sheet,p.region,p.floor,{denom:denom,notchFill:15,stairFill:(p.floor==='GROUND'||p.floor==='BASEMENT'),stairFillD:31});
         try{ if(p.floor==='BASEMENT'||p.floor==='GROUND'){ const big=(res.R&&res.R.regions||[]).filter(z=>z.closed&&z.areaM2>4).sort((a,b)=>b.areaM2-a.areaM2).slice(0,10);
           txt+=' REG '+big.map(z=>z.areaM2.toFixed(0)+'('+(z.roomLbl||[]).join('/')+'|'+(z.outLbl||[]).join('/')+')box'+z.box.map(v=>v.toFixed(0)).join(',')).join(' ; '); } }catch(e){ txt+=' REGERR'; }
         try{ txt+=' [kept '+(res.kept||[]).length+' dropped '+(res.dropped||[]).length+': '+((res.dropped||[]).slice(0,6).map(d=>d.why+'@'+d.areaM2.toFixed(0)).join('; '))+']'; }catch(e){}
@@ -265,20 +278,25 @@ go.addEventListener('click', async ()=>{
             }catch(e){ txt+=' stairWell:err'; }
           }
           { let ar=0; for(let i3=0;i3<ring.length;i3++){ const a3=ring[i3], b3=ring[(i3+1)%ring.length]; ar+=a3.x*b3.y-b3.x*a3.y; }
-            const m2=Math.abs(ar/2)*131.8*131.8/1e6;
+            const m2=Math.abs(ar/2)*denom*denom/1e6;
             txt+=' ring='+m2.toFixed(2)+' m2'; areaM2=m2; }
-          floors.push({name:p.floor,include:true,scaleDenom:131.8,
+          /* a sliver, a shape spanning the sheet or an impossible area is not a
+             floor plan: say why and leave the floor blank (the download still
+             carries whatever could be read) */
+          const bad=checkRing(ring,areaM2,sheet);
+          if(bad){ refuse=p.floor; results.push({floor:p.floor,m2:null,why:bad}); txt+=' REFUSED: '+bad; }
+          else floors.push({name:p.floor,include:true,scaleDenom:denom,
             region:p.region,
             pts:ring, holes:[]});
         }
       }catch(e){ txt+='not read ('+(e&&e.message)+') ['+String(e&&e.stack||'').split('\n').slice(1,4).join(' | ')+']'; }
-      results.push({floor:p.floor,m2:areaM2});
+      if(!results.some(r=>r.floor===p.floor&&r.m2===null&&r.why)) results.push({floor:p.floor,m2:areaM2});
       lines.push(txt);
     }
     const ok=results.filter(r=>r.m2!=null&&isFinite(r.m2));
     let blob, made=0;
     if(floors.length){
-      const out=await window.__dbg.buildDWF(doc,floors,131.8);
+      const out=await window.__dbg.buildDWF(doc,floors,denom);
       const bytes=(out&&out.bytes)?out.bytes:out;
       blob=(bytes instanceof Blob)?bytes:new Blob([bytes],{type:'application/octet-stream'});
       made=floors.length;
@@ -293,6 +311,7 @@ go.addEventListener('click', async ()=>{
       const a=document.createElement('span'); a.className='f'; a.textContent=r.floor||'Floor';
       const b=document.createElement('span'); b.className='a';
       b.textContent=(r.m2!=null&&isFinite(r.m2))?r.m2.toFixed(2)+' m²':'—';
+      if(r.why){ a.title=r.why; li.title=r.why; }
       li.appendChild(a); li.appendChild(b); resultsEl.appendChild(li);
     });
     resultsEl.hidden=false;
