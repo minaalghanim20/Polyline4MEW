@@ -1,9 +1,17 @@
-const FLOORS=[[/BASEMENT/i,'BASEMENT'],[/GROUND|G\.FLOOR/i,'GROUND'],[/FIRST|1st|FIrst/i,'FIRST'],
-              [/SECOND|2nd/i,'SECOND'],[/ROOF/i,'ROOF']];
+/* Kuwaiti municipality sheets carry the floor in Arabic as often as in
+   English: المسقط/المخطط/المساقط + الطابق/الدور + الأرضي/الأول/الثاني/السطح/
+   البدروم/السرداب. Both are read the same way. */
+const FLOORS=[[/BASEMENT|بدروم|سرداب|قبو/i,'BASEMENT'],
+              [/GROUND|G\.FLOOR|أرضي|الارضى|الأرضي/i,'GROUND'],
+              [/FIRST|1st|FIrst|أول|اول|الأول|الاول/i,'FIRST'],
+              [/SECOND|2nd|ثاني|الثاني/i,'SECOND'],
+              [/ROOF|سطح|السطح/i,'ROOF']];
+const TITLE_AR=/مخطط|مسقط|مساقط/;
+const TITLE_EN=/PLAN|AREA/i;
 const ROOM=/BED|BATH|SITTING|DEWANIYA|KITCHEN|MAID|LAUNDRY|STORE|MECH|MUGALLAT|WASH|DRIVER|PANTRY|RECEPTION|DINING|OPEN TO SKY|GARDEN|YARD/i;
 export function floorOf(s){
-  if(!/PLAN|AREA/i.test(s)) return null;
-  if(/SITE|SIET|LOCATION|FENCE|KEY|FLOOR\s*12|TOTAL/i.test(s)) return null;
+  if(!TITLE_EN.test(s)&&!TITLE_AR.test(s)) return null;
+  if(/SITE|SIET|LOCATION|FENCE|KEY|FLOOR\s*12|TOTAL|موقع|مفتاح/i.test(s)) return null;
   for(const [re,n] of FLOORS) if(re.test(s)) return n;
   return null;
 }
@@ -143,7 +151,8 @@ export function findPanelsByTitle(doc,opts={}){
   const named=(doc.texts||[])
     .filter(t=>t&&isFinite(t.x)&&isFinite(t.y))
     .map(t=>({x:+t.x,y:+t.y,s:cleanTitle(t)}))
-    .filter(t=>/FLOOR\s+PLAN/i.test(t.s) && !/AREA/i.test(t.s) && !/FENCE|SITE|LOCATION|KEY/i.test(t.s))
+    .filter(t=>((/FLOOR\s+PLAN/i.test(t.s)&&!/AREA/i.test(t.s))||(TITLE_AR.test(t.s)&&floorOf(t.s)))&&
+            !/FENCE|SITE|LOCATION|KEY|موقع|مفتاح/i.test(t.s))
     .map(t=>({x:t.x,y:t.y,s:t.s,floor:floorOf(t.s)}))
     .filter(t=>t.floor);
   if(named.length<2) return [];
@@ -273,7 +282,9 @@ export function findPanelsByTitle(doc,opts={}){
   return out;
 }
 
+/* Only the drawing's own floor titles decide panels. The old equal-width strip
+   fallback guessed, and every wrong result Mina saw came from it; a sheet with
+   no recognizable title now yields no panels and the page says so. */
 export function findPanels(doc,opts={}){
-  try{ const p=findPanelsByTitle(doc,opts); if(p&&p.length>=1) return p; }catch(e){}
-  return legacyPanels(doc,opts);
+  try{ const p=findPanelsByTitle(doc,opts); return p||[]; }catch(e){ return []; }
 }

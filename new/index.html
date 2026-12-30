@@ -323,7 +323,8 @@ go.addEventListener('click', async ()=>{
       document.body.appendChild(a); a.click();
     };
     dlRow.hidden=false;
-    say(made===0?'No floor could be read, so the download is your file unchanged.'
+    say(!panels.length?'Could not find the floor plans on this sheet. The download is your file unchanged.'
+      :made===0?'No floor could be read, so the download is your file unchanged.'
       :(ok.length<results.length?'Some floors could not be read. The download has the outlines it could make.'
       :'One yellow outline per floor. Same drawing back, nothing else changed.'));
   }catch(e){
