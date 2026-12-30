@@ -111,7 +111,7 @@ go.addEventListener('click', async ()=>{
   const f=fileInput.files[0]; if(!f) return;
   const num=(numEl.value||'').trim();
   if(!/^2\d*$/.test(num)){ showError('Contract number must start with 2.'); return; }
-  go.disabled=true; say('Reading…'); errEl.hidden=true; resultsEl.hidden=true; dlRow.hidden=true;
+  go.disabled=true; say('Reading…'); errEl.textContent=''; errEl.hidden=true; resultsEl.hidden=true; dlRow.hidden=true;
   try{
     const buf=await f.arrayBuffer();
     const doc=await window.__dbg.parseDWF(buf);
@@ -231,25 +231,32 @@ go.addEventListener('click', async ()=>{
           { let ar=0; for(let i3=0;i3<ring.length;i3++){ const a3=ring[i3], b3=ring[(i3+1)%ring.length]; ar+=a3.x*b3.y-b3.x*a3.y; }
             const m2=Math.abs(ar/2)*131.8*131.8/1e6;
             txt+=' ring='+m2.toFixed(2)+' m2'; areaM2=m2; }
-          results.push({floor:p.floor,m2:areaM2});
           floors.push({name:p.floor,include:true,scaleDenom:131.8,
             region:p.region,
             pts:ring, holes:[]});
         }
       }catch(e){ txt+='not read ('+(e&&e.message)+') ['+String(e&&e.stack||'').split('\n').slice(1,4).join(' | ')+']'; }
+      results.push({floor:p.floor,m2:areaM2});
       lines.push(txt);
     }
     const ok=results.filter(r=>r.m2!=null&&isFinite(r.m2));
-    if(!floors.length||!ok.length) throw new Error('No floor outline could be read.');
-    const out=await window.__dbg.buildDWF(doc,floors,131.8);
-    const bytes=(out&&out.bytes)?out.bytes:out;
-    const blob=(bytes instanceof Blob)?bytes:new Blob([bytes],{type:'application/octet-stream'});
+    let blob, made=0;
+    if(floors.length){
+      const out=await window.__dbg.buildDWF(doc,floors,131.8);
+      const bytes=(out&&out.bytes)?out.bytes:out;
+      blob=(bytes instanceof Blob)?bytes:new Blob([bytes],{type:'application/octet-stream'});
+      made=floors.length;
+    }else{
+      /* nothing could be read: hand the file back untouched */
+      blob=new Blob([buf],{type:'application/octet-stream'});
+    }
     window.__lastFloors=floors;
     resultsEl.innerHTML='';
-    ok.forEach(r=>{
+    results.forEach(r=>{
       const li=document.createElement('li');
       const a=document.createElement('span'); a.className='f'; a.textContent=r.floor||'Floor';
-      const b=document.createElement('span'); b.className='a'; b.textContent=r.m2.toFixed(2)+' m²';
+      const b=document.createElement('span'); b.className='a';
+      b.textContent=(r.m2!=null&&isFinite(r.m2))?r.m2.toFixed(2)+' m²':'—';
       li.appendChild(a); li.appendChild(b); resultsEl.appendChild(li);
     });
     resultsEl.hidden=false;
@@ -260,8 +267,22 @@ go.addEventListener('click', async ()=>{
       document.body.appendChild(a); a.click();
     };
     dlRow.hidden=false;
-    say('One yellow outline per floor. Same drawing back, nothing else changed.');
-  }catch(e){ showError('Could not read this drawing.'+(e&&e.message?' ('+e.message+')':'')); }
+    say(made===0?'No floor could be read, so the download is your file unchanged.'
+      :(ok.length<results.length?'Some floors could not be read. The download has the outlines it could make.'
+      :'One yellow outline per floor. Same drawing back, nothing else changed.'));
+  }catch(e){
+    showError('Could not read this file. The download is your file unchanged.'+(e&&e.message?' ('+e.message+')':''));
+    try{
+      const raw=new Blob([buf],{type:'application/octet-stream'});
+      dlBtn.onclick=()=>{
+        const a=document.createElement('a');
+        a.href=URL.createObjectURL(raw);
+        a.download='بلدية '+num+'.dwf';
+        document.body.appendChild(a); a.click();
+      };
+      dlRow.hidden=false;
+    }catch(_){}
+  }
   go.disabled=false;
 });
 </script>
