@@ -5708,7 +5708,7 @@ function fmtInch(mm){return String(parseFloat((mm/25.4).toPrecision(12)));}
 Replace only markup nodes identified as this tool's earlier output. */
 var knownNodes=new Set(),removedIds=[];
 var markupStrip=stripStreamAppendage(doc.markupEntry.data,
-/\(Node (\d+) 'AC_AREA_[A-Z0-9_]+'\)\n\(Color 255,255,0,(?:127|51)\)\nF\nP \d+ [-\d ,]+\nf\n\(Color 255,0,0,255\)\(Font \(Name 'MS Shell Dlg'\) \(Height \d+\)\)\n\(Text [-\d,]+ '~ \d+ sq units'\)\n/g,
+/\(Node (\d+) 'AC_AREA_[^']*'\)\n\(Color 255,255,0,(?:127|51)\)\nF\nP \d+ [-\d ,]+\nf\n(?:\(Color 255,0,0,255\)\(Font \(Name 'MS Shell Dlg'\) \(Height \d+\)\)\n\(Text [-\d,]+ '~ \d+ sq units'\)\n)?/g,
 function(block,id){knownNodes.add(id);return '';});
 var priv=dec.decode(doc.markupPrivateEntry.data);
 var obj=dec.decode(doc.objectDefEntry.data);
