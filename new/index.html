@@ -5,52 +5,57 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DWF areas</title>
 <style>
-:root{--bg:#eef1f5;--panel:#ffffff;--ink:#16222e;--muted:#5b6b7a;--line:#d5dde5;--navy:#123a5c;--accent:#e8a400;--chip:#f4f7fa;--bad:#b3261e;
-  --shadow:0 1px 3px rgba(18,40,60,.10),0 12px 34px rgba(18,40,60,.07)}
-@media (prefers-color-scheme:dark){:root{--bg:#10161d;--panel:#18222d;--ink:#e8eef4;--muted:#9fb0c0;--line:#2b3a49;--navy:#7fb3dd;--chip:#1d2937;--shadow:0 1px 3px rgba(0,0,0,.4)}}
+:root{--bg:#08192a;--bg2:#0a1f33;--panel:#11283d;--panel2:#16344e;--ink:#e9f1f8;--muted:#93a9bd;
+  --line:#22415c;--accent:#ffc400;--accent-soft:rgba(255,196,0,.12);--bad:#ff8f85;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 18px 40px rgba(0,0,0,.28)}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;overflow-x:hidden;background:var(--bg);color:var(--ink);
-  font:15px/1.55 "Segoe UI",system-ui,-apple-system,Arial,sans-serif;
-  padding:0 18px 64px;
-  background-image:linear-gradient(to right,rgba(18,58,92,.05) 1px,transparent 1px),
-                   linear-gradient(to bottom,rgba(18,58,92,.05) 1px,transparent 1px);
-  background-size:26px 26px;background-attachment:fixed}
-@media (prefers-color-scheme:dark){
-  body{background-image:linear-gradient(to right,rgba(127,179,221,.07) 1px,transparent 1px),
-                     linear-gradient(to bottom,rgba(127,179,221,.07) 1px,transparent 1px)}
-}
+  font:15px/1.55 "Segoe UI",system-ui,-apple-system,Arial,sans-serif;padding:22px 18px 64px;
+  background-image:radial-gradient(120% 90% at 50% -10%,#0f2b45 0%,var(--bg) 62%),
+                   linear-gradient(to right,rgba(255,255,255,.028) 1px,transparent 1px),
+                   linear-gradient(to bottom,rgba(255,255,255,.028) 1px,transparent 1px);
+  background-size:auto,28px 28px,28px 28px;background-attachment:fixed}
 .wrap{max-width:760px;margin:0 auto}
-header.top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;position:relative;
-  width:100vw;margin:0 calc(50% - 50vw) 26px;padding:28px max(24px,calc(50vw - 380px)) 26px;
-  background:var(--navy);border:0}
-header.top::after{content:'';position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--accent)}
-.brand h1{margin:0;font-size:24px;line-height:1.15;letter-spacing:.2px;font-weight:700;color:#fff}
+header.top{display:flex;align-items:center;justify-content:space-between;gap:18px;position:relative;
+  border-radius:14px;padding:18px 22px;overflow:hidden;
+  background:linear-gradient(135deg,#173e60 0%,#123049 55%,#0f2942 100%);
+  border:1px solid #1d4467;border-bottom:3px solid var(--accent);
+  box-shadow:0 14px 34px rgba(0,0,0,.32);margin-bottom:22px}
+.brand{flex:0 0 auto}
+.brand h1{margin:0;font-size:26px;line-height:1.1;letter-spacing:.2px;font-weight:800;color:#fff}
 .brand h1 .four{color:var(--accent)}
-.brand .tag{color:rgba(255,255,255,.72);font-size:12.5px;margin-top:4px;letter-spacing:.2px}
-.eng{text-align:right;padding-bottom:2px}
+.brand .tag{color:rgba(233,241,248,.72);font-size:11px;margin-top:6px;letter-spacing:1.4px;text-transform:uppercase}
+.plan{flex:1 1 auto;display:flex;justify-content:center;min-width:0}
+.plan svg{width:100%;max-width:340px;height:auto;display:block}
+.eng{flex:0 0 auto;text-align:left;padding-left:16px;border-left:1px solid rgba(255,196,0,.55)}
 .eng .name{font-weight:700;font-size:15px;white-space:nowrap;color:#fff}
-.eng .role{color:rgba(255,255,255,.7);font-size:12.5px;margin-top:2px}
-@media (prefers-color-scheme:dark){.brand h1,.eng .name{color:#fff}}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:28px;box-shadow:var(--shadow)}
-.drop{display:block;border:1px dashed var(--line);border-radius:12px;padding:30px 18px;text-align:center;
-  cursor:pointer;background:var(--chip);transition:border-color .15s,background .15s}
-.drop:hover{border-color:var(--navy)}
-.drop .big{font-weight:700;font-size:17px;letter-spacing:.2px}
-.drop .small{color:var(--muted);font-size:13.5px;margin-top:4px;word-break:break-all}
+.eng .role{color:var(--accent);font-size:10.5px;letter-spacing:1.3px;margin-top:3px;text-transform:uppercase}
+@media (max-width:640px){
+  header.top{flex-wrap:wrap;gap:12px;padding:16px}
+  .plan{order:3;flex-basis:100%;justify-content:flex-start}
+  .plan svg{max-width:100%}
+  .eng{padding-left:12px}
+}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:26px;box-shadow:var(--shadow)}
+.drop{display:block;border:1px dashed #35618a;border-radius:12px;padding:28px 18px;text-align:center;
+  cursor:pointer;background:#0e2437;transition:border-color .15s,background .15s}
+.drop:hover{border-color:var(--accent);background:#122c43}
+.drop .big{font-weight:700;font-size:17px;letter-spacing:.2px;color:#fff}
+.drop .small{color:var(--muted);font-size:13.5px;margin-top:5px;word-break:break-all}
 .drop input{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
-button{min-height:44px;padding:10px 18px;border:1px solid var(--line);border-radius:10px;background:var(--panel);
-  color:inherit;cursor:pointer;font:inherit;font-weight:600;transition:background .15s,border-color .15s}
-button:hover:not([disabled]){border-color:var(--navy)}
-button.primary{background:var(--navy);border-color:var(--navy);color:#fff}
-@media (prefers-color-scheme:dark){button.primary{color:#0d1b29}}
-button[disabled]{opacity:.45;cursor:not-allowed}
+button{min-height:44px;padding:10px 18px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);
+  color:var(--ink);cursor:pointer;font:inherit;font-weight:600;transition:background .15s,border-color .15s,color .15s}
+button:hover:not([disabled]){border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#0a1c2e;font-weight:700}
+button.primary:hover:not([disabled]){background:#ffd23d;border-color:#ffd23d}
+button[disabled]{opacity:.4;cursor:not-allowed}
 .numRow{margin-top:22px}
-.numRow label{display:block;font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;
-  color:var(--muted);margin-bottom:8px}
-.numRow input{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;
-  background:var(--panel);color:inherit;font:inherit;font-variant-numeric:tabular-nums}
-.numRow input:focus{outline:2px solid var(--navy);outline-offset:1px}
+.numRow label{display:block;font-size:11.5px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;
+  color:var(--accent);margin-bottom:8px}
+.numRow input{width:100%;min-height:44px;padding:10px 12px;border:1px solid #2b5273;border-radius:10px;
+  background:#0b2033;color:var(--ink);font:inherit;font-variant-numeric:tabular-nums}
+.numRow input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
 .goRow{margin-top:24px}
 #status{color:var(--muted);font-size:13.5px;margin-top:16px}
 #status:empty{margin-top:0}
@@ -59,7 +64,7 @@ ul.floors{list-style:none;margin:22px 0 0;padding:0;border-top:1px solid var(--l
 ul.floors li{display:flex;justify-content:space-between;align-items:baseline;gap:12px;
   padding:13px 2px;border-bottom:1px solid var(--line);font-size:16px}
 ul.floors li .f{font-weight:600;letter-spacing:.2px}
-ul.floors li .a{font-variant-numeric:tabular-nums;color:var(--navy);font-weight:700}
+ul.floors li .a{font-variant-numeric:tabular-nums;color:var(--accent);font-weight:700}
 .dlRow{margin-top:24px}
 </style>
 </head>
@@ -70,9 +75,31 @@ ul.floors li .a{font-variant-numeric:tabular-nums;color:var(--navy);font-weight:
       <h1>Polyline<span class="four">4</span>MEW</h1>
       <div class="tag">MEW Air-Conditioning Areas</div>
     </div>
+    <div class="plan" aria-hidden="true">
+      <svg viewBox="0 0 300 134" role="presentation">
+        <!-- plot outline -->
+        <path d="M24 94 L24 32 L124 32 L124 18 L212 18 L212 48 L264 48 L264 94 Z"
+              fill="none" stroke="#ffc400" stroke-width="1.7" stroke-linejoin="miter" opacity=".95"/>
+        <!-- inner walls -->
+        <path d="M124 32 L124 94 M212 48 L212 94 M24 72 L124 72" fill="none" stroke="#ffc400" stroke-width="1" opacity=".42"/>
+        <!-- one highlighted area -->
+        <path d="M124 72 L212 72 L212 94 L124 94 Z" fill="#ffc400" opacity=".92"/>
+        <!-- lift shaft -->
+        <rect x="42" y="46" width="17" height="17" fill="none" stroke="#ffc400" stroke-width="1" opacity=".5"/>
+        <path d="M42 46 L59 63 M59 46 L42 63" stroke="#ffc400" stroke-width=".8" opacity=".5"/>
+        <!-- area label -->
+        <text x="236" y="28" fill="#ffc400" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="13" font-weight="700">212.08 m²</text>
+        <path d="M232 34 L214 42" stroke="#ffc400" stroke-width="1" opacity=".7"/>
+        <!-- dimension line -->
+        <path d="M24 112 L264 112" stroke="#ffc400" stroke-width="1.3" opacity=".9"/>
+        <path d="M24 106 L24 118 M264 106 L264 118" stroke="#ffc400" stroke-width="1.3" opacity=".9"/>
+        <path d="M28 109 L36 115 M36 109 L28 115 M252 109 L260 115 M260 109 L252 115" stroke="#ffc400" stroke-width="1.1" opacity=".9"/>
+        <text x="144" y="108" fill="#ffc400" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="11" font-weight="600" opacity=".92">1 295</text>
+      </svg>
+    </div>
     <div class="eng">
       <div class="name">Eng / Mina Mousa</div>
-      <div class="role">DWF areas</div>
+      <div class="role">Dimension · DWF</div>
     </div>
   </header>
   <div class="card">
