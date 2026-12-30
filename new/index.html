@@ -82,8 +82,8 @@ ul.floors li .a{font-variant-numeric:tabular-nums;color:var(--navy);font-weight:
       <div class="small" id="pickName">Drop the DWF here, or tap to choose it</div>
     </label>
     <div class="numRow">
-      <label for="contract">Contract number</label>
-      <input id="contract" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="223…">
+      <label for="contract">Number</label>
+      <input id="contract" type="text" inputmode="numeric" autocomplete="off" spellcheck="false">
     </div>
     <div class="goRow"><button id="go" class="primary" disabled>Read floors</button></div>
     <div id="status"></div>
@@ -115,7 +115,7 @@ function manualBoxes(){ return []; }
 go.addEventListener('click', async ()=>{
   const f=fileInput.files[0]; if(!f) return;
   const num=(numEl.value||'').trim();
-  if(!/^2\d*$/.test(num)){ showError('Contract number must start with 2.'); return; }
+  if(!/^2\d*$/.test(num)){ showError('Invalid number.'); return; }
   go.disabled=true; say('Reading…'); errEl.textContent=''; errEl.hidden=true; resultsEl.hidden=true; dlRow.hidden=true;
   try{
     const buf=await f.arrayBuffer();
