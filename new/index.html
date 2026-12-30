@@ -305,7 +305,7 @@ go.addEventListener('click', async ()=>{
                 unstable='the outline moves to '+alt.toFixed(2)+' m² when the search window shifts half a millimetre - check the drawn line by hand';
             }catch(e){}
           }
-          if(!bad&&p.frameM2&&areaM2<p.frameM2*0.25)
+          if(!bad&&printed[p.floor]==null&&p.frameM2&&areaM2<p.frameM2*0.25)
             bad='the outline covers only '+(100*areaM2/p.frameM2).toFixed(0)+'% of its plot frame - the plan is mostly open space, not a floor plate';
           if(bad){ refuse=p.floor; results.push({floor:p.floor,m2:null,why:bad}); txt+=' REFUSED: '+bad; }
           else floors.push({name:p.floor,include:true,scaleDenom:denom,
