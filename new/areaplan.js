@@ -44,36 +44,43 @@ export function areaPlanTables(doc){
       const body=g.rows.filter(r=>{const k=r.w+'x'+r.h+'='+r.area; if(seen.has(k)) return false; seen.add(k); return true;})
                          .sort((a,b)=>b.y-a.y);
       if(!body.length) continue;
-      let covered=0, stair=0, ded=0, hasCovered=false;
+      /* Sections: a floor's table can print several - COVERED AREA, STAIR AREA,
+         DEDUCTION - and each carries its own TOTAL. A TOTAL that sits between two
+         section headings belongs to the section above it; a TOTAL below every
+         section heading is the floor's own net. The external stair is its own
+         section and is never added to a covered area. */
+      const secHeads=heads.filter(t=>/COVERED|DEDUCTION|STAIR/i.test(String(t.text))&&Math.abs(t.x-g.x)<140)
+                           .sort((a,b)=>b.y-a.y);
+      const secOf=y=>{ let cur=null; for(const h of secHeads){ if(h.y>=y-0.5) cur=h; else break; } return cur; };
+      const secName=h=>{ const l=h?String(h.text).toUpperCase():''; return /DEDUCTION/.test(l)?'DEDUCTION':/STAIR/.test(l)?'STAIR':'COVERED'; };
+      const secs={COVERED:{sum:0,total:null,rows:0},STAIR:{sum:0,total:null,rows:0},DEDUCTION:{sum:0,total:null,rows:0}};
       for(const r of body){
-        const hd=heads.filter(t=>t.x<r.x+8&&t.x>r.x-95&&t.y>=r.y-1&&t.y<r.y+70)
-                      .sort((a,b)=>a.y-b.y)[0];
-        const lab=hd?String(hd.text).toUpperCase():'';
-        if(/DEDUCTION/.test(lab)) ded+=r.area;
-        else if(/STAIR/.test(lab)) stair+=r.area;
-        else covered+=r.area;
-        r.section=/DEDUCTION/.test(lab)?'DEDUCTION':/STAIR/.test(lab)?'STAIR':'COVERED';
-        if(/COVERED/.test(lab)) hasCovered=true;
+        const hd=secOf(r.y); const nm=secName(hd);
+        secs[nm].sum+=r.area; secs[nm].rows++; r.section=nm;
       }
-      /* a printed NET/TOTAL row, if the table has one */
-      const netHead=heads.filter(t=>/NET|TOTAL/i.test(String(t.text))&&Math.abs(t.x-g.x)<140)
-        .map(t=>({t,v:valRightOf(texts,t.x,t.y,2.2)})).filter(z=>z.v)
-        .sort((a,b)=>b.t.y-a.t.y)[0];
-      const sum=+(covered+stair-ded).toFixed(2);
-      const net=netHead?num(netHead.v.text):null;
+      let floorNet=null;
+      for(const t of heads.filter(z=>/NET|TOTAL/i.test(String(z.text))&&Math.abs(z.x-g.x)<140)){
+        const v=valRightOf(texts,t.x,t.y,2.2); if(!v) continue;
+        const below=secHeads.some(h=>h.y<t.y-0.5);
+        if(!below) floorNet=num(v.text);
+        else { const nm=secName(secOf(t.y+0.5)); if(secs[nm].total==null) secs[nm].total=num(v.text); }
+      }
+      for(const k of Object.keys(secs)) secs[k].sum=+secs[k].sum.toFixed(2);
+      const hasCovered=secs.COVERED.rows>0;
+      const coveredVal=secs.COVERED.total!=null?secs.COVERED.total:secs.COVERED.sum;
+      const dedVal=secs.DEDUCTION.total!=null?secs.DEDUCTION.total:secs.DEDUCTION.sum;
+      const sum=+(coveredVal-dedVal).toFixed(2);
+      const net=floorNet;
       const tol=Math.max(0.15,0.01*Math.abs(net||sum));
-      /* only a table the drawing itself calls COVERED AREA is a floor area; a
-         stray dimension table must never be mistaken for one. When the printed
-         NET disagrees with the rows (a TOTAL that covers one section only),
-         trust the rows and say so. */
       const netMatches=net!=null&&Math.abs(sum-net)<=tol;
       const consistent=hasCovered;
+      const total=!hasCovered?null:(netMatches?net:sum);
       const flTxt=texts.filter(t=>FLOORK.test(String(t.text)))
         .map(t=>({t,d:Math.abs(t.x-g.x)/3+Math.abs(t.y-body[0].y)})).sort((a,b)=>a.d-b.d)[0];
       out.push({x:g.x,floor:floorOf(flTxt?String(flTxt.t.text):''),rows:body,
-                covered:+covered.toFixed(2),stair:+stair.toFixed(2),deduction:+ded.toFixed(2),
-                sum,net,netMatches,consistent,total:hasCovered?(netMatches?net:sum):null,
-                printedNet:net});
+                covered:secs.COVERED.sum,stair:secs.STAIR.sum,deduction:secs.DEDUCTION.sum,
+                coveredTotal:secs.COVERED.total,stairTotal:secs.STAIR.total,dedTotal:secs.DEDUCTION.total,
+                sum,net,netMatches,consistent,total,printedNet:net});
     }
   }
   return out.sort((a,b)=>b.x-a.x);
