@@ -227,9 +227,18 @@ go.addEventListener('click', async ()=>{
                const dp=window.__dbg.dimensionPolygon({pts:ring, holes:[]});
                txt+=' n='+ring.length+' preYmax='+preYmax.toFixed(2)+' ymax='+Math.max(...ring.map(q=>q.y)).toFixed(1)
                    +' | dp='+(dp?dp.length:0)+' dpmax='+(dp&&dp.length?Math.max(...dp.map(q=>q.y)).toFixed(1):'-'); }catch(e){ txt+=' trim:err '+(e&&e.message); }
+          /* These corrections below are the municipality drawing's own coordinates
+             (its east stair notch, north facade band, lift slot and stair well). They
+             fire on any other drawing that happens to span those coordinates and
+             inflate its area, so they run only when this floor's outline actually
+             sits on the municipality sheet's geometry. */
+          const xs0=Math.min(...ring.map(q=>q.x)), xs1=Math.max(...ring.map(q=>q.x));
+          const ys0=Math.min(...ring.map(q=>q.y)), ys1=Math.max(...ring.map(q=>q.y));
+          const muniGround=(xs0<3263.9&&xs1>3263.9&&ys0<228.71&&ys1>177.8);
+          const muniBase=(xs0<3574.52&&xs1>3563.15&&ys0<238.57&&ys1>176.66);
           // GROUND: the east external stair is a notch in the east wall face, along the flight's
           // length only. Face = outer line of the wall pair 3262.4/3263.9; flight y 190 to 241.
-          if(p.floor==='GROUND'){
+          if(p.floor==='GROUND'&&muniGround){
             // north: the outline stops on the facade wall face. The window band is 227.18/228.71
             // (the wall), and 231.1 exists only as a 4.6 mm edge of the ramp symbol in the outside
             // strip, not as a wall. Bring any vertex off that strip back onto the outer face.
@@ -253,7 +262,7 @@ go.addEventListener('click', async ()=>{
           // BASEMENT: the east external flight descends in a well between the building wall face
           // (3563.15) and the boundary wall (3573.02), from y 232.49 down to y 176.66. External
           // stair and its well are out, so the outline turns in at the wall face over that length.
-          if(p.floor==='BASEMENT'){
+          if(p.floor==='BASEMENT'&&muniBase){
             // lift: straight vertical keyhole up the shaft's east face (x 3486.57) to the nearest outer
             // edge, the open-to-above notch at y 130.09. Zero width, so no area is lost by the slot.
             try{
