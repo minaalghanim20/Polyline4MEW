@@ -127,7 +127,7 @@ ul.floors li .a{font-variant-numeric:tabular-nums;color:var(--accent);font-weigh
 <script type="module">
 import {outlineFloor} from './floor3.js';
 import {findPanels} from './panels9.js';
-import {areaPlanTables} from './areaplan.js';
+import {areaPlanTables, legacyAreaTables} from './areaplan.js';
 import {orthoSnap, fillSmallNotches, trimExcursions} from './ortho.js';
 import {pullOffPlotBorder, fillSmallSteps} from './border.js';
 import {pickScale, checkRing} from './rules.js';
@@ -178,6 +178,12 @@ go.addEventListener('click', async ()=>{
       printed[t.floor]=t.total;
       if(t.stairTotal>0) printedStair[t.floor]=t.stairTotal;
     } }catch(e){}
+    /* drawings whose tables are titled in the old Arabic font code carry no
+       Latin or Arabic floor word: read those the same way, and only where the
+       usual reader found nothing, so a sheet that reads today cannot change */
+    if(!Object.keys(printed).length){
+      try{ for(const t of legacyAreaTables(doc)) if(t.floor&&t.total>5&&!printed[t.floor]) printed[t.floor]=t.total; }catch(e){}
+    }
     const lines=['file: '+f.name,'segments: '+(sheet.segs||[]).length,
                  (manual?'floors given: ':'panels found: ')+panels.length];
     const floors=[], results=[]; let refuse=null;
@@ -340,6 +346,12 @@ go.addEventListener('click', async ()=>{
       blob=new Blob([buf],{type:'application/octet-stream'});
     }
     window.__lastFloors=floors;
+    /* a sheet whose floors could not be outlined still has its own printed
+       areas: list them, one row per floor, with no measured figure beside them */
+    if(!panels.length&&Object.keys(printed).length){
+      for(const k of Object.keys(printed))
+        results.push({floor:k,m2:null,why:'the floors on this sheet could not be outlined, so this is the area the drawing prints for itself, not a measurement'});
+    }
     resultsEl.innerHTML='';
     results.forEach(r=>{
       const li=document.createElement('li');
@@ -377,7 +389,9 @@ go.addEventListener('click', async ()=>{
       document.body.appendChild(a); a.click();
     };
     dlRow.hidden=false;
-    say(!panels.length?'Could not find the floor plans on this sheet. The download is your file unchanged.'
+    say(!panels.length?(Object.keys(printed).length
+      ? 'The floors on this sheet could not be outlined, so they are not measured. The areas the drawing prints for itself are listed above. The download is your file unchanged.'
+      : 'Could not find the floor plans on this sheet. The download is your file unchanged.')
       :made===0?'No floor could be read, so the download is your file unchanged.'
       :(ok.length<results.length?'Some floors could not be read. The download has the outlines it could make.'
       :'One yellow outline per floor. Same drawing back, nothing else changed.'));
